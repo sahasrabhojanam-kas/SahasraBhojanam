@@ -732,10 +732,28 @@ async function downloadAuditLog() {
             });
         });
         
-        const ws = XLSX.utils.json_to_sheet(auditData);
-        const wb = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(wb, ws, 'Audit Log');
-        XLSX.writeFile(wb, 'AuditLog.xlsx');
+        // Convert to CSV format
+        const headers = ['Timestamp', 'User', 'Action', 'Details'];
+        const csvContent = [
+            headers.map(h => `"${h}"`).join(','),
+            ...auditData.map(row => [
+                `"${row['Timestamp']}"`,
+                `"${row['User']}"`,
+                `"${row['Action']}"`,
+                `"${row['Details'].replace(/"/g, '""')}"` // Escape quotes in Details
+            ].join(','))
+        ].join('\n');
+        
+        // Download CSV
+        const blob = new Blob([csvContent], { type: 'text/csv' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `AuditLog_${new Date().toISOString().split('T')[0]}.csv`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
     } catch (error) {
         alert('Error downloading audit log: ' + error.message);
     }
