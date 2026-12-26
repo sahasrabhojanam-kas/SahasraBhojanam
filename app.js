@@ -429,21 +429,19 @@ async function cancelRegistration(regId) {
 // ===== EXCEL OPERATIONS =====
 
 function downloadTemplate() {
-    const template = [
-        {
-            'Name': 'John Doe',
-            'Gender': 'Male',
-            'Phone Number': '9876543210',
-            'Email Id': 'john@example.com',
-            'Referred By': 'Friend',
-            'Event Time Slot': '9 AM'
-        }
-    ];
+    const csvContent = `Name,Gender,Phone Number,Email Id,Referred By,Event Time Slot
+John Doe,Male,9876543210,john@example.com,Friend,9 AM
+Jane Smith,Female,9876543211,jane@example.com,Family,10 AM`;
     
-    const ws = XLSX.utils.json_to_sheet(template);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Registrations');
-    XLSX.writeFile(wb, 'SahasraBhojanam_Template.xlsx');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement('a');
+    const url = URL.createObjectURL(blob);
+    link.setAttribute('href', url);
+    link.setAttribute('download', 'SahasraBhojanam_Template.csv');
+    link.style.visibility = 'hidden';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
 }
 
 async function handleExcelUpload(event) {
@@ -458,10 +456,26 @@ async function handleExcelUpload(event) {
     const reader = new FileReader();
     reader.onload = async (e) => {
         try {
-            const data = new Uint8Array(e.target.result);
-            const workbook = XLSX.read(data, { type: 'array' });
-            const worksheet = workbook.Sheets[workbook.SheetNames[0]];
-            const rows = XLSX.utils.sheet_to_json(worksheet);
+            const csv = e.target.result;
+            const lines = csv.trim().split('\n');
+            
+            if (lines.length < 2) {
+                alert('CSV file is empty or invalid');
+                return;
+            }
+            
+            // Parse header
+            const headers = lines[0].split(',').map(h => h.trim());
+            const rows = [];
+            
+            for (let i = 1; i < lines.length; i++) {
+                const values = lines[i].split(',').map(v => v.trim());
+                const row = {};
+                headers.forEach((header, index) => {
+                    row[header] = values[index] || '';
+                });
+                rows.push(row);
+            }
             
             const statusDiv = document.getElementById('uploadStatus');
             let successCount = 0;
@@ -505,10 +519,10 @@ async function handleExcelUpload(event) {
                 loadDashboard();
             }, 3000);
         } catch (error) {
-            alert('Error reading Excel file: ' + error.message);
+            alert('Error reading file: ' + error.message);
         }
     };
-    reader.readAsArrayBuffer(file);
+    reader.readAsText(file);
 }
 
 // ===== CHECK-IN PAGE =====
