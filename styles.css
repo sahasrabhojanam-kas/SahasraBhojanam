@@ -40,6 +40,10 @@ body {
     min-height: 100vh;
 }
 
+#loginPage.hidden {
+    display: none !important;
+}
+
 .login-container {
     background: white;
     padding: 40px;

@@ -13,14 +13,14 @@ document.addEventListener('DOMContentLoaded', () => {
             currentUser = user;
             checkUserRole();
             showPage('dashboardPage');
-            document.getElementById('loginPage').classList.remove('active');
+            document.getElementById('loginPage').classList.add('hidden');
             document.getElementById('navbar').classList.remove('hidden');
             loadDashboard();
         } else {
             currentUser = null;
             isAdmin = false;
             showPage('loginPage');
-            document.getElementById('loginPage').classList.add('active');
+            document.getElementById('loginPage').classList.remove('hidden');
             document.getElementById('navbar').classList.add('hidden');
         }
     });
