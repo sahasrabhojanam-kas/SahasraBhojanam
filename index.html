@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sahasra Bhojanam - Event Management</title>
-    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="styles.css?v=20261227">
 </head>
 <body>
     <!-- Login Page -->
@@ -17,6 +17,7 @@
                 <input type="password" id="password" placeholder="Password" required>
                 <button type="submit" class="btn btn-primary">Login</button>
             </form>
+            <button type="button" class="btn btn-secondary help-login-btn" onclick="showPage('helpPage')">Help</button>
             <p id="loginError" class="error-message"></p>
         </div>
     </div>
@@ -41,6 +42,7 @@
     <div id="dashboardPage" class="page">
         <div class="container">
             <h2>Dashboard</h2>
+            <p class="page-help-link"><a href="#" onclick="showPage('helpPage')">Help</a></p>
             <div class="dashboard-grid">
                 <div class="card">
                     <h3>Total Registrations</h3>
@@ -94,6 +96,7 @@
             
             <div class="form-section">
                 <h3>Download & Upload CSV Template</h3>
+                <p>A CSV can contain 1,500 registrations. Every valid row is saved. The table below shows 20 at a time.</p>
                 <button class="btn btn-secondary" onclick="downloadTemplate()">📥 Download Template</button>
                 <input type="file" id="excelFile" accept=".csv,text/csv">
                 <button id="uploadBtn" class="btn btn-primary" onclick="document.getElementById('excelFile').click()">📤 Upload CSV</button>
@@ -354,6 +357,7 @@
     <div id="helpPage" class="page">
         <div class="container">
             <h2>Help & Guides</h2>
+            <p id="helpBack" class="page-help-link hidden"><a href="#" onclick="showPage('loginPage')">Back to login</a></p>
             <div class="help-tabs">
                 <button type="button" class="help-tab active" data-tab="registration" onclick="showHelpTab('registration')">Registration</button>
                 <button type="button" class="help-tab" data-tab="checkin" onclick="showHelpTab('checkin')">Check-in</button>
@@ -488,6 +492,6 @@
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
     
     <script src="firebase-config.js"></script>
-    <script src="app.js"></script>
+    <script src="app.js?v=20261227"></script>
 </body>
 </html>

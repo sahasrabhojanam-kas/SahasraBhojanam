@@ -84,6 +84,16 @@ function showPage(pageId) {
         page.classList.remove('active');
     });
     document.getElementById(pageId).classList.add('active');
+    const loginPage = document.getElementById('loginPage');
+    const helpBack = document.getElementById('helpBack');
+    if (!currentUser && pageId === 'helpPage') {
+        loginPage.classList.add('hidden');
+        if (helpBack) helpBack.classList.remove('hidden');
+    }
+    if (!currentUser && pageId === 'loginPage') {
+        loginPage.classList.remove('hidden');
+        if (helpBack) helpBack.classList.add('hidden');
+    }
     window.scrollTo(0, 0);
     if (pageId === 'registrationPage') {
         loadRecentRegistrations(true);
@@ -554,6 +564,89 @@ async function loadRecentRegistrations(resetPage = true) {
 
 // ===== EXCEL OPERATIONS =====
 
+function parseCsv(text) {
+    const cleaned = String(text || '').replace(/^\uFEFF/, '');
+    const firstLine = cleaned.split(/\r?\n/, 1)[0] || '';
+    const delimiter = ((firstLine.match(/;/g) || []).length > (firstLine.match(/,/g) || []).length) ? ';' : ',';
+    const source = cleaned.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    const rows = [];
+    let row = [];
+    let cell = '';
+    let inQuotes = false;
+
+    for (let i = 0; i < source.length; i++) {
+        const ch = source[i];
+        if (inQuotes) {
+            if (ch === '"') {
+                if (source[i + 1] === '"') {
+                    cell += '"';
+                    i++;
+                } else {
+                    inQuotes = false;
+                }
+            } else {
+                cell += ch;
+            }
+        } else if (ch === '"') {
+            inQuotes = true;
+        } else if (ch === delimiter || ch === '\n') {
+            row.push(cell.trim());
+            cell = '';
+            if (ch === '\n') {
+                if (row.some(value => value !== '')) rows.push(row);
+                row = [];
+            }
+        } else {
+            cell += ch;
+        }
+    }
+
+    if (cell.length || row.length) {
+        row.push(cell.trim());
+        if (row.some(value => value !== '')) rows.push(row);
+    }
+    return rows;
+}
+
+function csvValue(row, headers, names) {
+    const index = headers.findIndex(header => names.includes(header));
+    return index >= 0 ? (row[index] || '') : '';
+}
+
+async function saveRegistrationBatches(rows, statusDiv) {
+    // Firestore accepts at most 500 writes in one commit. This is not a file-size limit.
+    const writesPerCommit = 450;
+    let successCount = 0;
+    let errorCount = 0;
+
+    async function commitChunk(chunk) {
+        if (!chunk.length) return;
+        try {
+            const batch = db.batch();
+            chunk.forEach(regData => {
+                batch.set(db.collection('registrations').doc(), regData);
+            });
+            await batch.commit();
+            successCount += chunk.length;
+            statusDiv.innerHTML = `Uploaded ${successCount} of ${rows.length}...`;
+        } catch (error) {
+            if (chunk.length === 1) {
+                errorCount++;
+                console.error('Error adding registration:', error);
+                return;
+            }
+            const mid = Math.ceil(chunk.length / 2);
+            await commitChunk(chunk.slice(0, mid));
+            await commitChunk(chunk.slice(mid));
+        }
+    }
+
+    for (let start = 0; start < rows.length; start += writesPerCommit) {
+        await commitChunk(rows.slice(start, start + writesPerCommit));
+    }
+    return { successCount, errorCount };
+}
+
 function downloadTemplate() {
     const csvContent = `Name,Gender,Phone Number,Email Id,Referred By,Event Time Slot
 John Doe,Male,9876543210,john@example.com,Friend,9 AM
@@ -581,71 +674,64 @@ async function handleExcelUpload(event) {
     
     const reader = new FileReader();
     reader.onload = async (e) => {
+        const statusDiv = document.getElementById('uploadStatus');
         try {
-            const csv = e.target.result;
-            const lines = csv.trim().split('\n');
-            
-            if (lines.length < 2) {
+            const table = parseCsv(e.target.result);
+            if (table.length < 2) {
                 alert('CSV file is empty or invalid');
                 return;
             }
-            
-            // Parse header
-            const headers = lines[0].split(',').map(h => h.trim());
-            const rows = [];
-            
-            for (let i = 1; i < lines.length; i++) {
-                const values = lines[i].split(',').map(v => v.trim());
-                const row = {};
-                headers.forEach((header, index) => {
-                    row[header] = values[index] || '';
-                });
-                rows.push(row);
-            }
-            
-            const statusDiv = document.getElementById('uploadStatus');
-            let successCount = 0;
-            let errorCount = 0;
-            
-            for (const row of rows) {
-                if (!row.Name) continue; // Skip empty rows
-                
-                try {
-                    const regData = {
-                        name: row.Name,
-                        gender: row.Gender,
-                        phone: row['Phone Number'] || 'Not Available',
-                        email: row['Email Id'] || '',
-                        referredBy: row['Referred By'] || '',
-                        timeSlot: row['Event Time Slot'],
-                        checkedIn: false,
-                        registrationTime: new Date(),
-                        source: 'excel_upload'
-                    };
-                    
-                    const docRef = await db.collection('registrations').add(regData);
-                    successCount++;
-                    
-                    logAudit('REGISTER_FROM_EXCEL', {
-                        registrationId: docRef.id,
-                        name: row.Name
-                    });
-                } catch (error) {
-                    errorCount++;
-                    console.error('Error adding registration:', error);
+
+            const headers = table[0].map(header => header.replace(/^\uFEFF/, '').trim().toLowerCase());
+            const registrationsToAdd = [];
+            let skippedCount = 0;
+
+            for (let i = 1; i < table.length; i++) {
+                const row = table[i];
+                const name = csvValue(row, headers, ['name']);
+                if (!name) {
+                    skippedCount++;
+                    continue;
                 }
+                registrationsToAdd.push({
+                    name: name,
+                    gender: csvValue(row, headers, ['gender']),
+                    phone: csvValue(row, headers, ['phone number', 'phone', 'phone no']) || 'Not Available',
+                    email: csvValue(row, headers, ['email id', 'email']),
+                    referredBy: csvValue(row, headers, ['referred by', 'referrer']),
+                    timeSlot: csvValue(row, headers, ['event time slot', 'time slot', 'timeslot']),
+                    checkedIn: false,
+                    registrationTime: new Date(),
+                    source: 'excel_upload'
+                });
             }
-            
-            statusDiv.classList.remove('hidden');
-            statusDiv.innerHTML = `<strong>Upload Complete!</strong><br>Successfully added: ${successCount} registrations<br>Errors: ${errorCount}`;
-            statusDiv.classList.add('success');
-            
-            setTimeout(() => {
-                statusDiv.classList.add('hidden');
-                loadDashboard();
-            }, 3000);
+
+            if (!registrationsToAdd.length) {
+                alert('No rows with a Name were found. Check that the first column heading is Name.');
+                return;
+            }
+
+            statusDiv.className = 'message-box';
+            statusDiv.innerHTML = `Found ${registrationsToAdd.length} registrations. Uploading all of them...`;
+            const saved = await saveRegistrationBatches(registrationsToAdd, statusDiv);
+
+            logAudit('REGISTER_FROM_EXCEL', {
+                requested: table.length - 1,
+                added: saved.successCount,
+                skipped: skippedCount,
+                errors: saved.errorCount
+            });
+
+            statusDiv.innerHTML = `<strong>Upload Complete!</strong><br>Rows in file: ${table.length - 1}<br>Successfully added: ${saved.successCount}<br>Skipped (no name): ${skippedCount}<br>Errors: ${saved.errorCount}`;
+            statusDiv.classList.add(saved.errorCount ? 'error' : 'success');
+            loadDashboard();
+            if (document.getElementById('registrationPage').classList.contains('active')) {
+                loadRecentRegistrations(true);
+            }
         } catch (error) {
             alert('Error reading file: ' + error.message);
+        } finally {
+            event.target.value = '';
         }
     };
     reader.readAsText(file);

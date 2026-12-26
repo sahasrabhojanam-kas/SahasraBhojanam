@@ -92,6 +92,23 @@ body {
     position: sticky;
     top: 0;
     z-index: 1000;
+    overflow: visible;
+}
+
+.page-help-link {
+    text-align: center;
+    margin: -18px 0 24px;
+}
+
+.page-help-link a {
+    color: white;
+    font-weight: 700;
+    font-size: 18px;
+}
+
+.help-login-btn {
+    width: 100%;
+    margin-top: 12px;
 }
 
 .nav-container {
