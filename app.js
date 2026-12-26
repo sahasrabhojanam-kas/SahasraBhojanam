@@ -360,6 +360,7 @@ async function loadExistingUsers(resetPage = true) {
         
         usersSnapshot.forEach(doc => {
             const user = doc.data();
+            if (!user.email) return;
             rows.push(`
                 <tr>
                     <td>${user.email}</td>
@@ -1042,47 +1043,67 @@ function showAdminSection(section) {
     }
 }
 
+function auditCollection() {
+    return db.collection('users').doc('audit-store').collection('entries');
+}
+
+function auditTimestamp(value) {
+    if (!value) return '';
+    if (typeof value.toDate === 'function') return value.toDate().toLocaleString('en-IN');
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('en-IN');
+}
+
+function auditDetails(details) {
+    if (!details) return '';
+    if (typeof details === 'string') return details;
+    return Object.entries(details).map(([key, value]) => `${key}: ${value}`).join('; ');
+}
+
 async function loadAuditLog(resetPage = true) {
     if (resetPage) listState.audit.page = 1;
     try {
-        const auditSnapshot = await db.collection('auditLog')
-            .orderBy('timestamp', 'desc')
-            .get();
+        const auditSnapshot = await auditCollection().orderBy('timestamp', 'desc').get();
         const rows = [];
         
         auditSnapshot.forEach(doc => {
             const log = doc.data();
-            const timestamp = log.timestamp ? log.timestamp.toDate().toLocaleString('en-IN') : 'N/A';
-            const details = JSON.stringify(log.details || {});
+            const details = auditDetails(log.details);
             rows.push(`
                 <tr>
-                    <td>${timestamp}</td>
+                    <td>${auditTimestamp(log.timestamp) || 'N/A'}</td>
                     <td>${log.user || ''}</td>
                     <td>${log.action || ''}</td>
-                    <td>${details.substring(0, 100)}${details.length > 100 ? '...' : ''}</td>
+                    <td>${details.substring(0, 160)}${details.length > 160 ? '...' : ''}</td>
                 </tr>
             `);
         });
         renderList('audit', 'auditTable', 'auditPager', rows, 4);
     } catch (error) {
         console.error('Error loading audit log:', error);
+        document.getElementById('auditTable').innerHTML =
+            `<tr><td colspan="4">Could not load the audit log: ${error.message}</td></tr>`;
     }
 }
 
 async function downloadAuditLog() {
     try {
-        const auditSnapshot = await db.collection('auditLog').orderBy('timestamp', 'desc').get();
+        const auditSnapshot = await auditCollection().orderBy('timestamp', 'desc').get();
         const auditData = [];
         
         auditSnapshot.forEach(doc => {
             const log = doc.data();
             auditData.push({
-                'Timestamp': log.timestamp ? log.timestamp.toDate().toLocaleString('en-IN') : '',
-                'User': log.user,
-                'Action': log.action,
-                'Details': JSON.stringify(log.details)
+                'Timestamp': auditTimestamp(log.timestamp),
+                'User': log.user || '',
+                'Action': log.action || '',
+                'Details': auditDetails(log.details)
             });
         });
+        if (!auditData.length) {
+            alert('There are no audit log entries to download.');
+            return;
+        }
         
         downloadCsv(`AuditLog_${new Date().toISOString().split('T')[0]}.csv`, ['Timestamp', 'User', 'Action', 'Details'], auditData);
     } catch (error) {
@@ -1160,15 +1181,20 @@ async function resetFirestoreChannel() {
     }
 }
 
+function collectionRef(collectionName) {
+    return collectionName === 'auditLog' ? auditCollection() : db.collection(collectionName);
+}
+
 async function deleteCollectionDocuments(collectionName, statusDiv) {
     let deleted = 0;
     let batchSize = 25;
     let failures = 0;
+    const source = collectionRef(collectionName);
 
     while (failures < 12) {
         let snapshot;
         try {
-            snapshot = await db.collection(collectionName).limit(batchSize).get();
+            snapshot = await source.limit(batchSize).get();
         } catch (error) {
             failures++;
             if (statusDiv) {
@@ -1202,7 +1228,7 @@ async function deleteCollectionDocuments(collectionName, statusDiv) {
         }
     }
 
-    const remaining = (await db.collection(collectionName).limit(1).get()).size;
+    const remaining = (await source.limit(1).get()).size;
     if (remaining > 0) {
         throw new Error(`Delete stopped after ${deleted} ${collectionName}. Some records are still present. Run delete again.`);
     }
@@ -1295,7 +1321,7 @@ async function refreshDatabaseStats() {
         const regCount = regsSnapshot.size;
         
         // Count audit logs
-        const auditSnapshot = await db.collection('auditLog').get();
+        const auditSnapshot = await auditCollection().get();
         const auditCount = auditSnapshot.size;
         
         // Count users
@@ -1340,10 +1366,10 @@ async function logAudit(action, details) {
     try {
         const userEmail = currentUser ? currentUser.email : 'unknown';
         
-        await db.collection('auditLog').add({
+        await auditCollection().add({
             user: userEmail,
             action: action,
-            details: details,
+            details: details || {},
             timestamp: new Date(),
             userId: currentUser ? currentUser.uid : ''
         });
