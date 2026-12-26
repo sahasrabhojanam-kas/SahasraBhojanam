@@ -1098,23 +1098,43 @@ async function downloadCheckinData() {
     }
 }
 
+async function deleteCollectionDocuments(collectionName, statusDiv) {
+    let deleted = 0;
+    for (let pass = 0; pass < 20; pass++) {
+        const snapshot = await db.collection(collectionName).get();
+        if (snapshot.empty) return deleted;
+        const ids = snapshot.docs.map(doc => doc.id);
+        for (let start = 0; start < ids.length; start += 450) {
+            const chunk = ids.slice(start, start + 450);
+            const batch = db.batch();
+            chunk.forEach(id => batch.delete(db.collection(collectionName).doc(id)));
+            await batch.commit();
+            deleted += chunk.length;
+            if (statusDiv) {
+                statusDiv.textContent = `Deleted ${deleted} ${collectionName} so far...`;
+            }
+        }
+    }
+    const remaining = (await db.collection(collectionName).get()).size;
+    if (remaining > 0) {
+        throw new Error(`${remaining} ${collectionName} records could not be deleted.`);
+    }
+    return deleted;
+}
+
 async function deleteRegistrationsOnly() {
     const confirmed = confirm('⚠️ Delete all registrations?\n\nThis will remove all event registrations but keep user accounts and audit logs.\n\nThis action CANNOT be undone. Click OK to confirm.');
     if (!confirmed) return;
     
+    const statusDiv = document.getElementById('dbStats');
     try {
-        const regsSnapshot = await db.collection('registrations').get();
-        let count = 0;
-        for (const doc of regsSnapshot.docs) {
-            await db.collection('registrations').doc(doc.id).delete();
-            count++;
-        }
-        
+        const count = await deleteCollectionDocuments('registrations', statusDiv);
         logAudit('DELETE_REGISTRATIONS', { count });
         alert(`✅ Deleted ${count} registrations successfully!`);
         location.reload();
     } catch (error) {
         alert('❌ Error deleting registrations: ' + error.message);
+        refreshDatabaseStats();
     }
 }
 
@@ -1122,20 +1142,15 @@ async function deleteAuditLogsOnly() {
     const confirmed = confirm('⚠️ Delete all audit logs?\n\nThis will remove all audit trail records but keep user accounts and registrations.\n\nThis action CANNOT be undone. Click OK to confirm.');
     if (!confirmed) return;
     
+    const statusDiv = document.getElementById('dbStats');
     try {
-        const auditSnapshot = await db.collection('auditLog').get();
-        let count = 0;
-        for (const doc of auditSnapshot.docs) {
-            await db.collection('auditLog').doc(doc.id).delete();
-            count++;
-        }
-        
-        // Log to console since we're deleting the audit log
+        const count = await deleteCollectionDocuments('auditLog', statusDiv);
         console.log(`Deleted ${count} audit log entries`);
         alert(`✅ Deleted ${count} audit log entries successfully!`);
         location.reload();
     } catch (error) {
         alert('❌ Error deleting audit logs: ' + error.message);
+        refreshDatabaseStats();
     }
 }
 
@@ -1143,28 +1158,16 @@ async function deleteEventData() {
     const confirmed = confirm('⚠️ Delete all event data?\n\nThis will remove all registrations and audit logs but keep user accounts.\n\nThis action CANNOT be undone. Click OK to confirm.');
     if (!confirmed) return;
     
+    const statusDiv = document.getElementById('dbStats');
     try {
-        // Delete all registrations
-        const regsSnapshot = await db.collection('registrations').get();
-        let regCount = 0;
-        for (const doc of regsSnapshot.docs) {
-            await db.collection('registrations').doc(doc.id).delete();
-            regCount++;
-        }
-        
-        // Delete all audit logs
-        const auditSnapshot = await db.collection('auditLog').get();
-        let auditCount = 0;
-        for (const doc of auditSnapshot.docs) {
-            await db.collection('auditLog').doc(doc.id).delete();
-            auditCount++;
-        }
-        
+        const regCount = await deleteCollectionDocuments('registrations', statusDiv);
+        const auditCount = await deleteCollectionDocuments('auditLog', statusDiv);
         console.log(`Deleted ${regCount} registrations and ${auditCount} audit logs`);
         alert(`✅ Deleted ${regCount} registrations and ${auditCount} audit logs!`);
         location.reload();
     } catch (error) {
         alert('❌ Error deleting event data: ' + error.message);
+        refreshDatabaseStats();
     }
 }
 
@@ -1179,30 +1182,11 @@ async function deleteCompleteDatabase() {
         return;
     }
     
+    const statusDiv = document.getElementById('dbStats');
     try {
-        // Delete all users (from users collection)
-        const usersSnapshot = await db.collection('users').get();
-        let userCount = 0;
-        for (const doc of usersSnapshot.docs) {
-            await db.collection('users').doc(doc.id).delete();
-            userCount++;
-        }
-        
-        // Delete all registrations
-        const regsSnapshot = await db.collection('registrations').get();
-        let regCount = 0;
-        for (const doc of regsSnapshot.docs) {
-            await db.collection('registrations').doc(doc.id).delete();
-            regCount++;
-        }
-        
-        // Delete all audit logs
-        const auditSnapshot = await db.collection('auditLog').get();
-        let auditCount = 0;
-        for (const doc of auditSnapshot.docs) {
-            await db.collection('auditLog').doc(doc.id).delete();
-            auditCount++;
-        }
+        const userCount = await deleteCollectionDocuments('users', statusDiv);
+        const regCount = await deleteCollectionDocuments('registrations', statusDiv);
+        const auditCount = await deleteCollectionDocuments('auditLog', statusDiv);
         
         console.log(`COMPLETE RESET: Deleted ${userCount} users, ${regCount} registrations, ${auditCount} audit logs`);
         alert(`✅ Complete database reset successful!\n\nDeleted:\n• ${userCount} users\n• ${regCount} registrations\n• ${auditCount} audit logs\n\nPlease create new users to continue.`);
