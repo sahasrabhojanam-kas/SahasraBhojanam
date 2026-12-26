@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sahasra Bhojanam - Event Management</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <!-- Login Page -->
+    <div id="loginPage" class="page active">
+        <div class="container login-container">
+            <h1>Sahasra Bhojanam</h1>
+            <p class="subtitle">26th January 2026</p>
+            <form id="loginForm" onsubmit="handleLogin(event)">
+                <input type="email" id="email" placeholder="Email" required>
+                <input type="password" id="password" placeholder="Password" required>
+                <button type="submit" class="btn btn-primary">Login</button>
+            </form>
+            <p id="loginError" class="error-message"></p>
+        </div>
+    </body>
+
+    <!-- Navigation Menu (Hidden on Login) -->
+    <nav id="navbar" class="navbar hidden">
+        <div class="nav-container">
+            <span class="logo">Sahasra Bhojanam</span>
+            <ul class="nav-menu">
+                <li><a href="#" onclick="showPage('dashboardPage')">Dashboard</a></li>
+                <li><a href="#" onclick="showPage('registrationPage')">Registration</a></li>
+                <li><a href="#" onclick="showPage('checkinPage')">Check-in</a></li>
+                <li><a href="#" onclick="showPage('searchPage')">Search</a></li>
+                <li id="adminMenu" class="hidden"><a href="#" onclick="showPage('adminPage')">Admin</a></li>
+                <li><a href="#" onclick="handleLogout()">Logout</a></li>
+            </ul>
+        </div>
+    </nav>
+
+    <!-- Dashboard Page -->
+    <div id="dashboardPage" class="page">
+        <div class="container">
+            <h2>Dashboard</h2>
+            <div class="dashboard-grid">
+                <div class="card">
+                    <h3>Total Registrations</h3>
+                    <p class="stat-number" id="totalReg">0</p>
+                </div>
+                <div class="card">
+                    <h3>Total Check-ins</h3>
+                    <p class="stat-number" id="totalCheckin">0</p>
+                </div>
+                <div class="card">
+                    <h3>Yet to Check-in</h3>
+                    <p class="stat-number" id="yetToCheckin">0</p>
+                </div>
+            </div>
+
+            <h3>Check-ins by Time Slot</h3>
+            <table class="dashboard-table">
+                <thead>
+                    <tr>
+                        <th>Time Slot</th>
+                        <th>Total</th>
+                        <th>Checked In</th>
+                        <th>Yet to Check-in</th>
+                        <th>Male</th>
+                        <th>Female</th>
+                        <th>Legacy</th>
+                    </tr>
+                </thead>
+                <tbody id="slotSummary">
+                </tbody>
+            </table>
+
+            <h3>Yet to Check-in by Referrer</h3>
+            <table class="dashboard-table">
+                <thead>
+                    <tr>
+                        <th>Referred By</th>
+                        <th>Count</th>
+                    </tr>
+                </thead>
+                <tbody id="referrerSummary">
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Registration Page -->
+    <div id="registrationPage" class="page">
+        <div class="container">
+            <h2>Event Registration</h2>
+            
+            <div class="form-section">
+                <h3>Download & Upload Excel Template</h3>
+                <button class="btn btn-secondary" onclick="downloadTemplate()">📥 Download Template</button>
+                <input type="file" id="excelFile" accept=".xlsx,.xls" class="hidden">
+                <button id="uploadBtn" class="btn btn-primary hidden" onclick="document.getElementById('excelFile').click()">📤 Upload Excel</button>
+            </div>
+
+            <div id="uploadStatus" class="message-box hidden"></div>
+
+            <h3>Recent Registrations</h3>
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Name</th>
+                        <th>Gender</th>
+                        <th>Phone</th>
+                        <th>Email</th>
+                        <th>Referred By</th>
+                        <th>Time Slot</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody id="registrationTable">
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Check-in Page -->
+    <div id="checkinPage" class="page">
+        <div class="container">
+            <h2>Event Check-in</h2>
+            
+            <div class="checkin-form">
+                <input type="text" id="searchName" placeholder="Enter Name or Check-in ID" class="input-large">
+                <button class="btn btn-primary" onclick="searchAttendee()">🔍 Search</button>
+            </div>
+
+            <div id="checkinResult" class="hidden">
+                <div class="attendee-card">
+                    <h3 id="attendeeName"></h3>
+                    <p><strong>Registration ID:</strong> <span id="attendeeRegId"></span></p>
+                    <p><strong>Phone:</strong> <span id="attendeePhone"></span></p>
+                    <p><strong>Time Slot:</strong> <span id="attendeeSlot"></span></p>
+                    <p><strong>Status:</strong> <span id="attendeeStatus"></span></p>
+                    <button class="btn btn-primary" onclick="performCheckin()">✅ Check-in</button>
+                    <button class="btn btn-secondary" onclick="clearCheckinResult()">Cancel</button>
+                </div>
+            </div>
+
+            <div id="checkinConfirm" class="modal hidden">
+                <div class="modal-content">
+                    <h3>Check-in Successful!</h3>
+                    <p id="checkinId" class="large-text"></p>
+                    <p>Write this ID on the attendee's tag</p>
+                    <button class="btn btn-primary" onclick="closeCheckinModal()">Continue</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Search Page -->
+    <div id="searchPage" class="page">
+        <div class="container">
+            <h2>Search Attendees</h2>
+            
+            <div class="search-form">
+                <input type="text" id="searchQuery" placeholder="Search by Name, Phone, Email, or Referrer">
+                <button class="btn btn-primary" onclick="performSearch()">🔍 Search</button>
+            </div>
+
+            <div id="searchResults" class="hidden">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Name</th>
+                            <th>Gender</th>
+                            <th>Phone</th>
+                            <th>Email</th>
+                            <th>Referred By</th>
+                            <th>Time Slot</th>
+                            <th>Check-in Status</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="searchTable">
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Admin Page -->
+    <div id="adminPage" class="page">
+        <div class="container">
+            <h2>Admin Panel</h2>
+            
+            <div class="admin-menu">
+                <button class="btn btn-secondary" onclick="showAdminSection('addUser')">Add User</button>
+                <button class="btn btn-secondary" onclick="showAdminSection('existingUsers')">Manage Users</button>
+                <button class="btn btn-secondary" onclick="showAdminSection('addRegistration')">Add Registration</button>
+                <button class="btn btn-secondary" onclick="showAdminSection('manageRegistrations')">Manage Registrations</button>
+                <button class="btn btn-secondary" onclick="showAdminSection('auditLog')">Audit Log</button>
+                <button class="btn btn-secondary" onclick="showAdminSection('downloadData')">Download Data</button>
+            </div>
+
+            <!-- Add User Section -->
+            <div id="addUserSection" class="admin-section hidden">
+                <h3>Add New User</h3>
+                <form onsubmit="handleAddUser(event)">
+                    <input type="email" id="newUserEmail" placeholder="Email" required>
+                    <input type="password" id="newUserPassword" placeholder="Password (min 6 chars)" required>
+                    <select id="newUserRole" required>
+                        <option value="">Select Role</option>
+                        <option value="user">User</option>
+                        <option value="admin">Admin</option>
+                    </select>
+                    <button type="submit" class="btn btn-primary">Add User</button>
+                </form>
+            </div>
+
+            <!-- Manage Users Section -->
+            <div id="existingUsersSection" class="admin-section hidden">
+                <h3>Manage Users</h3>
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Email</th>
+                            <th>Role</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="usersTable">
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Add Registration Section -->
+            <div id="addRegistrationSection" class="admin-section hidden">
+                <h3>Add Manual Registration</h3>
+                <form onsubmit="handleManualRegistration(event)">
+                    <input type="text" id="manualName" placeholder="Name" required>
+                    <select id="manualGender" required>
+                        <option value="">Select Gender</option>
+                        <option value="Male">Male</option>
+                        <option value="Female">Female</option>
+                    </select>
+                    <input type="tel" id="manualPhone" placeholder="Phone (optional)">
+                    <input type="email" id="manualEmail" placeholder="Email (optional)">
+                    <input type="text" id="manualReferrer" placeholder="Referred By (optional)">
+                    <select id="manualSlot" required>
+                        <option value="">Select Time Slot</option>
+                        <option value="9 AM">9 AM</option>
+                        <option value="10 AM">10 AM</option>
+                        <option value="11 AM">11 AM</option>
+                        <option value="12 Noon">12 Noon</option>
+                        <option value="1 PM">1 PM</option>
+                    </select>
+                    <button type="submit" class="btn btn-primary">Add Registration</button>
+                </form>
+            </div>
+
+            <!-- Manage Registrations Section -->
+            <div id="manageRegistrationsSection" class="admin-section hidden">
+                <h3>Manage Registrations</h3>
+                <input type="text" id="manageSearchQuery" placeholder="Search by name, phone, or ID">
+                <button class="btn btn-primary" onclick="loadManageRegistrations()">Search</button>
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Name</th>
+                            <th>Time Slot</th>
+                            <th>Status</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="manageTable">
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Audit Log Section -->
+            <div id="auditLogSection" class="admin-section hidden">
+                <h3>Audit Log</h3>
+                <button class="btn btn-secondary" onclick="downloadAuditLog()">📥 Download Audit Log</button>
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Timestamp</th>
+                            <th>User</th>
+                            <th>Action</th>
+                            <th>Details</th>
+                        </tr>
+                    </thead>
+                    <tbody id="auditTable">
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Download Data Section -->
+            <div id="downloadDataSection" class="admin-section hidden">
+                <h3>Download Event Data</h3>
+                <button class="btn btn-secondary" onclick="downloadAllRegistrations()">📥 Download All Registrations</button>
+                <button class="btn btn-secondary" onclick="downloadCheckinData()">📥 Download Check-in Data</button>
+                <button class="btn btn-secondary" onclick="deleteAllData()" class="btn-danger">🗑️ Delete All Data</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Firebase Scripts -->
+    <script src="https://www.gstatic.com/firebasejs/10.4.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.4.0/firebase-auth.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.4.0/firebase-firestore.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.min.js"></script>
+    
+    <script src="firebase-config.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
