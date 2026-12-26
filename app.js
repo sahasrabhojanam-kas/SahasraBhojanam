@@ -6,6 +6,54 @@ let registrations = [];
 let users = [];
 let auditLogs = [];
 const PAGE_SIZE = 20;
+const SLOT_PREFIXES = {
+    '9 AM': 'A',
+    '10 AM': 'B',
+    '11 AM': 'C',
+    '12 Noon': 'D',
+    '1 PM': 'E'
+};
+
+function prefixForSlot(timeSlot) {
+    return SLOT_PREFIXES[timeSlot] || 'Z';
+}
+
+function displayRegistrationId(reg) {
+    return reg.registrationId || reg.id || '';
+}
+
+function usedNumbersByPrefix(records) {
+    const used = {};
+    records.forEach(record => {
+        const match = /^([A-Z]+)(\d+)$/i.exec(record.registrationId || '');
+        if (!match) return;
+        const prefix = match[1].toUpperCase();
+        if (!used[prefix]) used[prefix] = new Set();
+        used[prefix].add(Number(match[2]));
+    });
+    return used;
+}
+
+function takeNextNumber(used, prefix) {
+    if (!used[prefix]) used[prefix] = new Set();
+    let number = 1;
+    while (used[prefix].has(number)) number++;
+    used[prefix].add(number);
+    return prefix + number;
+}
+
+async function assignRegistrationIds(rows, ignoreDocId) {
+    const snapshot = await db.collection('registrations').get();
+    const existing = [];
+    snapshot.forEach(doc => {
+        if (doc.id !== ignoreDocId) existing.push(doc.data());
+    });
+    const used = usedNumbersByPrefix(existing);
+    rows.forEach(row => {
+        row.registrationId = takeNextNumber(used, prefixForSlot(row.timeSlot));
+    });
+    return rows;
+}
 const listState = {
     search: { page: 1 },
     manage: { page: 1 },
@@ -378,6 +426,7 @@ async function handleManualRegistration(event) {
             source: 'manual_admin'
         };
         
+        await assignRegistrationIds([regData]);
         const docRef = await db.collection('registrations').add(regData);
         
         logAudit('ADD_REGISTRATION', {
@@ -404,7 +453,9 @@ async function loadManageRegistrations(resetPage = false) {
             const reg = { id: doc.id, ...doc.data() };
             
             if (query && !reg.name.toLowerCase().includes(query) && 
-                !(reg.phone || '').includes(query) && doc.id !== query) {
+                !(reg.phone || '').includes(query) &&
+                displayRegistrationId(reg).toLowerCase() !== query &&
+                doc.id !== query) {
                 return;
             }
             
@@ -414,7 +465,7 @@ async function loadManageRegistrations(resetPage = false) {
                 : `<button class="btn btn-secondary" onclick="cancelRegistration('${doc.id}')">Cancel</button>`;
             rows.push(`
                 <tr>
-                    <td>${doc.id}</td>
+                    <td>${displayRegistrationId(reg)}</td>
                     <td>${reg.name}</td>
                     <td>${reg.timeSlot}</td>
                     <td>${statusBadge}</td>
@@ -446,8 +497,10 @@ function showEditRegistration(regId) {
 
 async function updateRegistrationTimeSlot(regId, oldSlot, newSlot) {
     try {
+        const registrationId = (await assignRegistrationIds([{ timeSlot: newSlot }], regId))[0].registrationId;
         await db.collection('registrations').doc(regId).update({
             timeSlot: newSlot,
+            registrationId: registrationId,
             slotChangedTime: new Date(),
             slotChanged: true
         });
@@ -546,7 +599,7 @@ async function loadRecentRegistrations(resetPage = true) {
         });
         const rows = regs.map(reg => `
             <tr>
-                <td>${reg.id}</td>
+                <td>${displayRegistrationId(reg)}</td>
                 <td>${reg.name || ''}</td>
                 <td>${reg.gender || ''}</td>
                 <td>${reg.phone || ''}</td>
@@ -613,11 +666,51 @@ function csvValue(row, headers, names) {
     return index >= 0 ? (row[index] || '') : '';
 }
 
+const EVENT_SLOTS = ['9 AM', '10 AM', '11 AM', '12 Noon', '1 PM'];
+
+function registrationFromCsvRow(row, headers) {
+    const values = row.map(value => (value || '').trim());
+    let name = csvValue(values, headers, ['name']);
+    let gender = csvValue(values, headers, ['gender']);
+    let phone = csvValue(values, headers, ['phone number', 'phone', 'phone no']);
+    let email = csvValue(values, headers, ['email id', 'email']);
+    let referredBy = csvValue(values, headers, ['referred by', 'referrer']);
+    let timeSlot = csvValue(values, headers, ['event time slot', 'time slot', 'timeslot']);
+
+    if (!EVENT_SLOTS.includes(timeSlot)) {
+        const genderIndex = values.findIndex(value => value === 'Male' || value === 'Female');
+        const slotIndex = values.findIndex(value => EVENT_SLOTS.includes(value));
+        if (genderIndex > 0 && slotIndex > genderIndex) {
+            name = values.slice(0, genderIndex).join(', ');
+            gender = values[genderIndex];
+            phone = values[genderIndex + 1] || '';
+            email = values[genderIndex + 2] || '';
+            referredBy = values.slice(genderIndex + 3, slotIndex).join(', ');
+            timeSlot = values[slotIndex];
+        }
+    }
+
+    if (!name) return null;
+    return {
+        name: name,
+        gender: gender,
+        phone: phone || 'Not Available',
+        email: email,
+        referredBy: referredBy,
+        timeSlot: timeSlot,
+        checkedIn: false,
+        registrationTime: new Date(),
+        source: 'excel_upload'
+    };
+}
+
 async function saveRegistrationBatches(rows, statusDiv) {
     // Firestore accepts at most 500 writes in one commit. This is not a file-size limit.
     const writesPerCommit = 450;
     let successCount = 0;
     let errorCount = 0;
+
+    await assignRegistrationIds(rows);
 
     async function commitChunk(chunk) {
         if (!chunk.length) return;
@@ -687,23 +780,12 @@ async function handleExcelUpload(event) {
             let skippedCount = 0;
 
             for (let i = 1; i < table.length; i++) {
-                const row = table[i];
-                const name = csvValue(row, headers, ['name']);
-                if (!name) {
+                const parsed = registrationFromCsvRow(table[i], headers);
+                if (!parsed) {
                     skippedCount++;
                     continue;
                 }
-                registrationsToAdd.push({
-                    name: name,
-                    gender: csvValue(row, headers, ['gender']),
-                    phone: csvValue(row, headers, ['phone number', 'phone', 'phone no']) || 'Not Available',
-                    email: csvValue(row, headers, ['email id', 'email']),
-                    referredBy: csvValue(row, headers, ['referred by', 'referrer']),
-                    timeSlot: csvValue(row, headers, ['event time slot', 'time slot', 'timeslot']),
-                    checkedIn: false,
-                    registrationTime: new Date(),
-                    source: 'excel_upload'
-                });
+                registrationsToAdd.push(parsed);
             }
 
             if (!registrationsToAdd.length) {
@@ -749,7 +831,9 @@ async function searchAttendee() {
         
         regsSnapshot.forEach(doc => {
             const reg = { id: doc.id, ...doc.data() };
-            if (reg.name.toLowerCase().includes(query) || doc.id === query) {
+            if (reg.name.toLowerCase().includes(query) ||
+                displayRegistrationId(reg).toLowerCase() === query.toLowerCase() ||
+                doc.id === query) {
                 foundReg = reg;
             }
         });
@@ -757,7 +841,7 @@ async function searchAttendee() {
         if (foundReg) {
             currentAttendee = foundReg;
             document.getElementById('attendeeName').textContent = foundReg.name;
-            document.getElementById('attendeeRegId').textContent = currentAttendee.id;
+            document.getElementById('attendeeRegId').textContent = displayRegistrationId(currentAttendee);
             document.getElementById('attendeePhone').textContent = foundReg.phone;
             document.getElementById('attendeeSlot').textContent = foundReg.timeSlot;
             document.getElementById('attendeeStatus').textContent = foundReg.cancelled
@@ -860,6 +944,7 @@ async function performSearch(resetPage = true) {
                 phone.includes(query) ||
                 email.includes(query) ||
                 referredBy.includes(query) ||
+                displayRegistrationId(reg).toLowerCase() === query ||
                 doc.id === query) {
                 results.push(reg);
             }
@@ -869,7 +954,7 @@ async function performSearch(resetPage = true) {
             const editBtn = isAdmin ? `<button class="btn btn-secondary" onclick="showEditRegistration('${reg.id}')">Edit</button>` : '';
             return `
                 <tr>
-                    <td>${reg.id}</td>
+                    <td>${displayRegistrationId(reg)}</td>
                     <td>${reg.name}</td>
                     <td>${reg.gender}</td>
                     <td>${reg.phone}</td>
@@ -964,7 +1049,7 @@ async function downloadAllRegistrations() {
         regsSnapshot.forEach(doc => {
             const reg = doc.data();
             regsData.push({
-                'Registration ID': doc.id,
+                'Registration ID': reg.registrationId || doc.id,
                 'Name': reg.name,
                 'Gender': reg.gender,
                 'Phone': reg.phone,
@@ -993,7 +1078,7 @@ async function downloadCheckinData() {
         regsSnapshot.forEach(doc => {
             const reg = doc.data();
             checkinData.push({
-                'Registration ID': doc.id,
+                'Registration ID': reg.registrationId || doc.id,
                 'Name': reg.name,
                 'Phone': reg.phone,
                 'Time Slot': reg.timeSlot,
