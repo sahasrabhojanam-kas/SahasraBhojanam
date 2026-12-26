@@ -160,14 +160,21 @@ function showHelpTab(tab) {
     if (button) button.classList.add('active');
 }
 
-function renderList(key, tableId, pagerId, rows, colSpan) {
+function renderList(key, tableId, pagerId, rows, colSpan, showAll = false) {
+    const table = document.getElementById(tableId);
+    if (showAll) {
+        table.innerHTML = rows.length
+            ? rows.join('')
+            : `<tr><td colspan="${colSpan}">No records found.</td></tr>`;
+        document.getElementById(pagerId).innerHTML = `<span>Showing all ${rows.length} matching names</span>`;
+        return;
+    }
     const state = listState[key];
     const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
     if (state.page > pages) state.page = pages;
     if (state.page < 1) state.page = 1;
     const start = (state.page - 1) * PAGE_SIZE;
     const slice = rows.slice(start, start + PAGE_SIZE);
-    const table = document.getElementById(tableId);
     table.innerHTML = slice.length
         ? slice.join('')
         : `<tr><td colspan="${colSpan}">No records found.</td></tr>`;
@@ -479,7 +486,7 @@ async function loadManageRegistrations(resetPage = false) {
                 </tr>
             `);
         });
-        renderList('manage', 'manageTable', 'managePager', rows, 5);
+        renderList('manage', 'manageTable', 'managePager', rows, 5, !!query);
     } catch (error) {
         console.error('Error loading registrations:', error);
     }
@@ -821,39 +828,92 @@ async function handleExcelUpload(event) {
 
 // ===== CHECK-IN PAGE =====
 
+let checkinMatches = [];
+
+function registrationMatchesQuery(reg, query) {
+    const name = (reg.name || '').toLowerCase();
+    const phone = reg.phone || '';
+    const email = (reg.email || '').toLowerCase();
+    const referredBy = (reg.referredBy || '').toLowerCase();
+    const registrationId = displayRegistrationId(reg).toLowerCase();
+    return name.includes(query) ||
+        phone.includes(query) ||
+        email.includes(query) ||
+        referredBy.includes(query) ||
+        registrationId === query ||
+        reg.id === query;
+}
+
+function ensureCheckinMatchList() {
+    let wrap = document.getElementById('checkinMatches');
+    if (wrap) return wrap;
+    wrap = document.createElement('div');
+    wrap.id = 'checkinMatches';
+    wrap.className = 'hidden';
+    wrap.innerHTML = `
+        <p id="checkinMatchCount"></p>
+        <table class="data-table">
+            <thead><tr><th>ID</th><th>Name</th><th>Phone</th><th>Time Slot</th><th>Status</th><th></th></tr></thead>
+            <tbody id="checkinMatchTable"></tbody>
+        </table>`;
+    document.getElementById('checkinResult').before(wrap);
+    return wrap;
+}
+
 async function searchAttendee() {
-    const query = document.getElementById('searchName').value.toLowerCase();
+    const query = document.getElementById('searchName').value.trim().toLowerCase();
     if (!query) return;
     
     try {
         const regsSnapshot = await db.collection('registrations').get();
-        let foundReg = null;
+        checkinMatches = [];
         
         regsSnapshot.forEach(doc => {
             const reg = { id: doc.id, ...doc.data() };
-            if (reg.name.toLowerCase().includes(query) ||
-                displayRegistrationId(reg).toLowerCase() === query.toLowerCase() ||
-                doc.id === query) {
-                foundReg = reg;
-            }
+            if (registrationMatchesQuery(reg, query)) checkinMatches.push(reg);
         });
-        
-        if (foundReg) {
-            currentAttendee = foundReg;
-            document.getElementById('attendeeName').textContent = foundReg.name;
-            document.getElementById('attendeeRegId').textContent = displayRegistrationId(currentAttendee);
-            document.getElementById('attendeePhone').textContent = foundReg.phone;
-            document.getElementById('attendeeSlot').textContent = foundReg.timeSlot;
-            document.getElementById('attendeeStatus').textContent = foundReg.cancelled
-                ? '🚫 Cancelled'
-                : (foundReg.checkedIn ? '✅ Checked In' : '⏳ Not Checked In');
-            document.getElementById('checkinResult').classList.remove('hidden');
-        } else {
-            alert('Attendee not found!');
+        checkinMatches.sort((a, b) => (a.name || '').localeCompare(b.name || '') ||
+            displayRegistrationId(a).localeCompare(displayRegistrationId(b)));
+
+        const wrap = ensureCheckinMatchList();
+        document.getElementById('checkinResult').classList.add('hidden');
+        currentAttendee = null;
+        if (!checkinMatches.length) {
+            wrap.classList.add('hidden');
+            alert('No matching names found.');
+            return;
         }
+
+        document.getElementById('checkinMatchCount').textContent =
+            `Showing all ${checkinMatches.length} matching name${checkinMatches.length === 1 ? '' : 's'}`;
+        document.getElementById('checkinMatchTable').innerHTML = checkinMatches.map((reg, index) => `
+            <tr>
+                <td>${displayRegistrationId(reg)}</td>
+                <td>${reg.name}</td>
+                <td>${reg.phone || ''}</td>
+                <td>${reg.timeSlot || ''}</td>
+                <td>${registrationStatus(reg)}</td>
+                <td><button class="btn btn-secondary" onclick="selectCheckinMatch(${index})">Select</button></td>
+            </tr>
+        `).join('');
+        wrap.classList.remove('hidden');
     } catch (error) {
         console.error('Error searching attendee:', error);
     }
+}
+
+function selectCheckinMatch(index) {
+    const foundReg = checkinMatches[index];
+    if (!foundReg) return;
+    currentAttendee = foundReg;
+    document.getElementById('attendeeName').textContent = foundReg.name;
+    document.getElementById('attendeeRegId').textContent = displayRegistrationId(foundReg);
+    document.getElementById('attendeePhone').textContent = foundReg.phone;
+    document.getElementById('attendeeSlot').textContent = foundReg.timeSlot;
+    document.getElementById('attendeeStatus').textContent = foundReg.cancelled
+        ? '🚫 Cancelled'
+        : (foundReg.checkedIn ? '✅ Checked In' : '⏳ Not Checked In');
+    document.getElementById('checkinResult').classList.remove('hidden');
 }
 
 async function performCheckin() {
@@ -894,7 +954,6 @@ function closeCheckinModal() {
 
 function clearCheckinResult() {
     document.getElementById('checkinResult').classList.add('hidden');
-    document.getElementById('searchName').value = '';
     currentAttendee = null;
 }
 
@@ -926,7 +985,7 @@ async function generateCheckInId() {
 
 async function performSearch(resetPage = true) {
     if (resetPage) listState.search.page = 1;
-    const query = document.getElementById('searchQuery').value.toLowerCase();
+    const query = document.getElementById('searchQuery').value.trim().toLowerCase();
     if (!query) return;
     
     try {
@@ -935,20 +994,10 @@ async function performSearch(resetPage = true) {
         
         regsSnapshot.forEach(doc => {
             const reg = { id: doc.id, ...doc.data() };
-            
-            const name = (reg.name || '').toLowerCase();
-            const phone = reg.phone || '';
-            const email = (reg.email || '').toLowerCase();
-            const referredBy = (reg.referredBy || '').toLowerCase();
-            if (name.includes(query) ||
-                phone.includes(query) ||
-                email.includes(query) ||
-                referredBy.includes(query) ||
-                displayRegistrationId(reg).toLowerCase() === query ||
-                doc.id === query) {
-                results.push(reg);
-            }
+            if (registrationMatchesQuery(reg, query)) results.push(reg);
         });
+        results.sort((a, b) => (a.name || '').localeCompare(b.name || '') ||
+            displayRegistrationId(a).localeCompare(displayRegistrationId(b)));
         
         const rows = results.map(reg => {
             const editBtn = isAdmin ? `<button class="btn btn-secondary" onclick="showEditRegistration('${reg.id}')">Edit</button>` : '';
@@ -966,7 +1015,7 @@ async function performSearch(resetPage = true) {
                 </tr>
             `;
         });
-        renderList('search', 'searchTable', 'searchPager', rows, 9);
+        renderList('search', 'searchTable', 'searchPager', rows, 9, true);
         
         document.getElementById('searchResults').classList.remove('hidden');
     } catch (error) {
@@ -1098,26 +1147,64 @@ async function downloadCheckinData() {
     }
 }
 
+function sleep(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function resetFirestoreChannel() {
+    try {
+        await db.disableNetwork();
+        await db.enableNetwork();
+    } catch (error) {
+        console.warn('Could not reset Firestore connection:', error);
+    }
+}
+
 async function deleteCollectionDocuments(collectionName, statusDiv) {
     let deleted = 0;
-    for (let pass = 0; pass < 20; pass++) {
-        const snapshot = await db.collection(collectionName).get();
-        if (snapshot.empty) return deleted;
-        const ids = snapshot.docs.map(doc => doc.id);
-        for (let start = 0; start < ids.length; start += 450) {
-            const chunk = ids.slice(start, start + 450);
-            const batch = db.batch();
-            chunk.forEach(id => batch.delete(db.collection(collectionName).doc(id)));
-            await batch.commit();
-            deleted += chunk.length;
+    let batchSize = 25;
+    let failures = 0;
+
+    while (failures < 12) {
+        let snapshot;
+        try {
+            snapshot = await db.collection(collectionName).limit(batchSize).get();
+        } catch (error) {
+            failures++;
             if (statusDiv) {
-                statusDiv.textContent = `Deleted ${deleted} ${collectionName} so far...`;
+                statusDiv.textContent = `Retrying ${collectionName} read (${failures}/12): ${error.message}`;
             }
+            await resetFirestoreChannel();
+            await sleep(1000);
+            continue;
+        }
+
+        if (snapshot.empty) return deleted;
+
+        const batch = db.batch();
+        snapshot.docs.forEach(doc => batch.delete(doc.ref));
+        try {
+            await batch.commit();
+            deleted += snapshot.size;
+            failures = 0;
+            batchSize = Math.min(50, batchSize + 5);
+            if (statusDiv) {
+                statusDiv.textContent = `Deleted ${deleted} ${collectionName}. Checking for remaining records...`;
+            }
+        } catch (error) {
+            failures++;
+            batchSize = Math.max(1, Math.floor(batchSize / 2));
+            if (statusDiv) {
+                statusDiv.textContent = `Delete interrupted at ${deleted} ${collectionName}. Retrying ${batchSize} at a time (${failures}/12): ${error.message}`;
+            }
+            await resetFirestoreChannel();
+            await sleep(1000);
         }
     }
-    const remaining = (await db.collection(collectionName).get()).size;
+
+    const remaining = (await db.collection(collectionName).limit(1).get()).size;
     if (remaining > 0) {
-        throw new Error(`${remaining} ${collectionName} records could not be deleted.`);
+        throw new Error(`Delete stopped after ${deleted} ${collectionName}. Some records are still present. Run delete again.`);
     }
     return deleted;
 }
@@ -1129,7 +1216,6 @@ async function deleteRegistrationsOnly() {
     const statusDiv = document.getElementById('dbStats');
     try {
         const count = await deleteCollectionDocuments('registrations', statusDiv);
-        logAudit('DELETE_REGISTRATIONS', { count });
         alert(`✅ Deleted ${count} registrations successfully!`);
         location.reload();
     } catch (error) {
