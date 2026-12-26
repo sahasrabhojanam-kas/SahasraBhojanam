@@ -55,7 +55,7 @@ function handleLogout() {
 
 async function checkUserRole() {
     try {
-        const userDoc = await db.collection('users').doc(currentUser.uid).get();
+        const userDoc = await db.collection('users').doc(currentUser.email).get();
         if (userDoc.exists) {
             isAdmin = userDoc.data().role === 'admin';
             if (isAdmin) {

@@ -1,14 +1,13 @@
 // Firebase Configuration
 // IMPORTANT: Replace with your Firebase config from Firebase Console
 const firebaseConfig = {
-  apiKey: "AIzaSyBttBSh6QptjCrz94NWkgzfcvbe1TLh6Kw",
-  authDomain: "sahasrabhojanam.firebaseapp.com",
-  databaseURL: "https://sahasrabhojanam-default-rtdb.firebaseio.com",
-  projectId: "sahasrabhojanam",
-  storageBucket: "sahasrabhojanam.firebasestorage.app",
-  messagingSenderId: "503487490646",
-  appId: "1:503487490646:web:f39ca8811dcdd5c31fa9f7",
-  measurementId: "G-7QTL3DZ0P1"
+  apiKey: "AIzaSyCjcvgFUApAzlEIEpAqCPwOYwminnUXvOg",
+  authDomain: "sahasrabhojanam-a9151.firebaseapp.com",
+  projectId: "sahasrabhojanam-a9151",
+  storageBucket: "sahasrabhojanam-a9151.firebasestorage.app",
+  messagingSenderId: "889251599111",
+  appId: "1:889251599111:web:341281b0dcedbefdc26ba2",
+  measurementId: "G-0EBDESPRCJ"
 };
 
 
@@ -19,7 +18,4 @@ firebase.initializeApp(firebaseConfig);
 const auth = firebase.auth();
 const db = firebase.firestore();
 
-// Set Firestore timestamps to server timestamps
-db.settings({
-    timestampsInSnapshots: true
-});
+// Firestore is initialized with default settings
