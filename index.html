@@ -30,6 +30,7 @@
                 <li><a href="#" onclick="showPage('registrationPage')">Registration</a></li>
                 <li><a href="#" onclick="showPage('checkinPage')">Check-in</a></li>
                 <li><a href="#" onclick="showPage('searchPage')">Search</a></li>
+                <li><a href="#" onclick="showPage('helpPage')">Help</a></li>
                 <li id="adminMenu" class="hidden"><a href="#" onclick="showPage('adminPage')">Admin</a></li>
                 <li><a href="#" onclick="handleLogout()">Logout</a></li>
             </ul>
@@ -92,10 +93,10 @@
             <h2>Event Registration</h2>
             
             <div class="form-section">
-                <h3>Download & Upload Excel Template</h3>
+                <h3>Download & Upload CSV Template</h3>
                 <button class="btn btn-secondary" onclick="downloadTemplate()">📥 Download Template</button>
-                <input type="file" id="excelFile" accept=".csv,.xlsx,.xls">
-                <button id="uploadBtn" class="btn btn-primary" onclick="document.getElementById('excelFile').click()">📤 Upload Excel</button>
+                <input type="file" id="excelFile" accept=".csv,text/csv">
+                <button id="uploadBtn" class="btn btn-primary" onclick="document.getElementById('excelFile').click()">📤 Upload CSV</button>
             </div>
 
             <div id="uploadStatus" class="message-box hidden"></div>
@@ -117,6 +118,7 @@
                 <tbody id="registrationTable">
                 </tbody>
             </table>
+            <div id="recentPager" class="pager"></div>
         </div>
     </div>
 
@@ -181,6 +183,7 @@
                     <tbody id="searchTable">
                     </tbody>
                 </table>
+                <div id="searchPager" class="pager"></div>
             </div>
         </div>
     </div>
@@ -197,6 +200,7 @@
                 <button class="btn btn-secondary" onclick="showAdminSection('manageRegistrations')">Manage Registrations</button>
                 <button class="btn btn-secondary" onclick="showAdminSection('auditLog')">Audit Log</button>
                 <button class="btn btn-secondary" onclick="showAdminSection('downloadData')">Download Data</button>
+                <button class="btn btn-secondary" onclick="showAdminSection('database')">Database Management</button>
             </div>
 
             <!-- Add User Section -->
@@ -228,6 +232,7 @@
                     <tbody id="usersTable">
                     </tbody>
                 </table>
+                <div id="usersPager" class="pager"></div>
             </div>
 
             <!-- Add Registration Section -->
@@ -259,7 +264,7 @@
             <div id="manageRegistrationsSection" class="admin-section hidden">
                 <h3>Manage Registrations</h3>
                 <input type="text" id="manageSearchQuery" placeholder="Search by name, phone, or ID">
-                <button class="btn btn-primary" onclick="loadManageRegistrations()">Search</button>
+                <button class="btn btn-primary" onclick="loadManageRegistrations(true)">Search</button>
                 <table class="data-table">
                     <thead>
                         <tr>
@@ -273,6 +278,7 @@
                     <tbody id="manageTable">
                     </tbody>
                 </table>
+                <div id="managePager" class="pager"></div>
             </div>
 
             <!-- Audit Log Section -->
@@ -291,6 +297,7 @@
                     <tbody id="auditTable">
                     </tbody>
                 </table>
+                <div id="auditPager" class="pager"></div>
             </div>
 
             <!-- Download Data Section -->
@@ -298,7 +305,179 @@
                 <h3>Download Event Data</h3>
                 <button class="btn btn-secondary" onclick="downloadAllRegistrations()">📥 Download All Registrations</button>
                 <button class="btn btn-secondary" onclick="downloadCheckinData()">📥 Download Check-in Data</button>
-                <button class="btn btn-secondary" onclick="deleteAllData()" class="btn-danger">🗑️ Delete All Data</button>
+            </div>
+
+            <!-- Database Management Section -->
+            <div id="databaseSection" class="admin-section hidden">
+                <h3>Database Management</h3>
+                <div class="card" style="border: 2px solid #ff6b6b; padding: 20px; margin: 20px 0; background-color: #fff5f5;">
+                    <h4 style="color: #d32f2f; margin-top: 0;">⚠️ DANGER ZONE - Destructive Operations</h4>
+                    <p style="color: #666;">These operations will permanently delete data from the database. Please backup your data first.</p>
+                    
+                    <div style="margin: 20px 0; padding: 15px; background-color: #fff; border: 1px solid #ddd; border-radius: 4px;">
+                        <h5>Delete Registrations Only</h5>
+                        <p>Delete all event registrations but keep users and audit logs.</p>
+                        <button class="btn btn-danger" onclick="deleteRegistrationsOnly()" style="background-color: #ff9800;">🗑️ Delete All Registrations</button>
+                    </div>
+
+                    <div style="margin: 20px 0; padding: 15px; background-color: #fff; border: 1px solid #ddd; border-radius: 4px;">
+                        <h5>Delete Audit Logs Only</h5>
+                        <p>Delete all audit logs but keep users and registrations.</p>
+                        <button class="btn btn-danger" onclick="deleteAuditLogsOnly()" style="background-color: #ff9800;">🗑️ Delete All Audit Logs</button>
+                    </div>
+
+                    <div style="margin: 20px 0; padding: 15px; background-color: #fff; border: 1px solid #ddd; border-radius: 4px;">
+                        <h5>Delete All Event Data</h5>
+                        <p>Delete all registrations and audit logs but keep user accounts.</p>
+                        <button class="btn btn-danger" onclick="deleteEventData()" style="background-color: #d32f2f;">🗑️ Delete All Event Data</button>
+                    </div>
+
+                    <div style="margin: 20px 0; padding: 15px; background-color: #fff3cd; border: 1px solid #ffc107; border-radius: 4px;">
+                        <h5 style="color: #d32f2f;">Delete Everything (Complete Database Reset)</h5>
+                        <p>Permanently delete ALL data including users, registrations, and audit logs. This cannot be undone!</p>
+                        <button class="btn btn-danger" onclick="deleteCompleteDatabase()" style="background-color: #d32f2f;">☢️ Delete Everything</button>
+                    </div>
+
+                    <div style="margin: 20px 0; padding: 15px; background-color: #e3f2fd; border: 1px solid #2196f3; border-radius: 4px;">
+                        <h5>Database Statistics</h5>
+                        <div id="dbStats" style="font-family: monospace; white-space: pre-wrap; background-color: #f5f5f5; padding: 10px; border-radius: 3px;">
+                            Loading statistics...
+                        </div>
+                        <button class="btn btn-secondary" onclick="refreshDatabaseStats()" style="margin-top: 10px;">🔄 Refresh Stats</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Help Page -->
+    <div id="helpPage" class="page">
+        <div class="container">
+            <h2>Help & Guides</h2>
+            <div class="help-tabs">
+                <button type="button" class="help-tab active" data-tab="registration" onclick="showHelpTab('registration')">Registration</button>
+                <button type="button" class="help-tab" data-tab="checkin" onclick="showHelpTab('checkin')">Check-in</button>
+                <button type="button" class="help-tab" data-tab="lookup" onclick="showHelpTab('lookup')">ID Lookup</button>
+                <button type="button" class="help-tab" data-tab="admin" onclick="showHelpTab('admin')">Administration</button>
+                <button type="button" class="help-tab" data-tab="cancel" onclick="showHelpTab('cancel')">Cancel & Reinstate</button>
+                <button type="button" class="help-tab" data-tab="password" onclick="showHelpTab('password')">Password</button>
+            </div>
+
+            <div id="help-registration" class="help-panel">
+                <h3>Registration</h3>
+                <div class="flow">
+                    <div class="flow-step">Admin opens Registration</div>
+                    <div class="flow-arrow">↓</div>
+                    <div class="flow-step">Download the CSV template</div>
+                    <div class="flow-arrow">↓</div>
+                    <div class="flow-step">Fill Name, Gender, Phone, Email, Referrer, Time Slot</div>
+                    <div class="flow-arrow">↓</div>
+                    <div class="flow-step">Upload the CSV file</div>
+                    <div class="flow-arrow">↓</div>
+                    <div class="flow-step">Each row is saved. Blank phone becomes "Not Available"</div>
+                </div>
+                <ol class="help-steps">
+                    <li>Only an admin can upload registrations.</li>
+                    <li>Use the CSV template. Open it in Excel or any spreadsheet, then save as CSV before upload.</li>
+                    <li>Required columns: Name, Gender, Phone Number, Email Id, Referred By, Event Time Slot.</li>
+                    <li>Gender values Male and Female are counted separately. Any other value is kept and counted as Legacy on the dashboard.</li>
+                    <li>A single registration can also be added from Admin → Add Registration.</li>
+                    <li>Lists show 20 rows at a time. Use Previous and Next to move through pages.</li>
+                </ol>
+            </div>
+
+            <div id="help-checkin" class="help-panel hidden">
+                <h3>Check-in</h3>
+                <div class="flow">
+                    <div class="flow-step">Open Check-in</div>
+                    <div class="flow-arrow">↓</div>
+                    <div class="flow-step">Search by name or registration ID</div>
+                    <div class="flow-arrow">↓</div>
+                    <div class="flow-step">Confirm the attendee card</div>
+                    <div class="flow-arrow">↓</div>
+                    <div class="flow-step">Click Check-in</div>
+                    <div class="flow-arrow">↓</div>
+                    <div class="flow-step">Write the new Check-in ID on the tag</div>
+                </div>
+                <ol class="help-steps">
+                    <li>A cancelled registration must be reinstated before check-in.</li>
+                    <li>The Check-in ID is the smallest unused positive number, so a reversed check-in frees that number for reuse.</li>
+                    <li>The confirmation window shows the ID to write on the attendee's tag.</li>
+                </ol>
+            </div>
+
+            <div id="help-lookup" class="help-panel hidden">
+                <h3>ID Lookup</h3>
+                <div class="flow">
+                    <div class="flow-step">Open Search</div>
+                    <div class="flow-arrow">↓</div>
+                    <div class="flow-step">Enter name, phone, email, referrer, or registration ID</div>
+                    <div class="flow-arrow">↓</div>
+                    <div class="flow-step">Review the matching page of results</div>
+                    <div class="flow-arrow">↓</div>
+                    <div class="flow-step">Admin can edit the time slot from the result row</div>
+                </div>
+                <ol class="help-steps">
+                    <li>Search is not case-sensitive for name, email, and referrer.</li>
+                    <li>A registration ID must match exactly.</li>
+                    <li>Check-in search uses name or registration ID. The ID shown after check-in is the tag number, not the registration ID.</li>
+                </ol>
+            </div>
+
+            <div id="help-admin" class="help-panel hidden">
+                <h3>Administration</h3>
+                <div class="flow">
+                    <div class="flow-step">Admin signs in</div>
+                    <div class="flow-arrow">↓</div>
+                    <div class="flow-step">Open Admin</div>
+                    <div class="flow-arrow">↓</div>
+                    <div class="flow-step">Add users, manage registrations, review the audit log, or download data</div>
+                    <div class="flow-arrow">↓</div>
+                    <div class="flow-step">Database tools delete data only after confirmation</div>
+                </div>
+                <ol class="help-steps">
+                    <li>Admin is visible only for accounts whose role is admin.</li>
+                    <li>Manage Users, Manage Registrations, and Audit Log are paged at 20 rows.</li>
+                    <li>Downloads are CSV files: registrations, check-in data, and the audit log.</li>
+                    <li>Database Management can delete registrations, audit logs, event data, or everything. Complete reset requires typing DELETE ALL.</li>
+                </ol>
+            </div>
+
+            <div id="help-cancel" class="help-panel hidden">
+                <h3>Cancellation and Reinstatement</h3>
+                <div class="flow">
+                    <div class="flow-step">Admin → Manage Registrations</div>
+                    <div class="flow-arrow">↓</div>
+                    <div class="flow-step">Find the person and click Cancel</div>
+                    <div class="flow-arrow">↓</div>
+                    <div class="flow-step">Registration is marked Cancelled and left out of dashboard totals</div>
+                    <div class="flow-arrow">↓</div>
+                    <div class="flow-step">Click Reinstate to make it active again</div>
+                </div>
+                <ol class="help-steps">
+                    <li>Cancellation does not delete the record. The original details stay in the database.</li>
+                    <li>A cancelled registration cannot be checked in until it is reinstated.</li>
+                    <li>Reinstatement clears the cancelled flag and writes an audit entry.</li>
+                    <li>Both actions are recorded in the audit log.</li>
+                </ol>
+            </div>
+
+            <div id="help-password" class="help-panel hidden">
+                <h3>Password Change</h3>
+                <div class="flow">
+                    <div class="flow-step">Admin → Manage Users</div>
+                    <div class="flow-arrow">↓</div>
+                    <div class="flow-step">Click Change Password</div>
+                    <div class="flow-arrow">↓</div>
+                    <div class="flow-step">Enter a new password of at least 6 characters</div>
+                    <div class="flow-arrow">↓</div>
+                    <div class="flow-step">The change is written to the audit log</div>
+                </div>
+                <ol class="help-steps">
+                    <li>Passwords must be at least 6 characters.</li>
+                    <li>New users are created from Admin → Add User with a role of user or admin.</li>
+                    <li>Use Logout in the menu to end the session.</li>
+                </ol>
             </div>
         </div>
     </div>
@@ -307,7 +486,6 @@
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
-    <script src="https://unpkg.com/xlsx/dist/xlsx.full.min.js"></script>
     
     <script src="firebase-config.js"></script>
     <script src="app.js"></script>

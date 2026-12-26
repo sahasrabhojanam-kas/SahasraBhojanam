@@ -5,6 +5,14 @@ let currentAttendee = null;
 let registrations = [];
 let users = [];
 let auditLogs = [];
+const PAGE_SIZE = 20;
+const listState = {
+    search: { page: 1 },
+    manage: { page: 1 },
+    audit: { page: 1 },
+    users: { page: 1 },
+    recent: { page: 1 }
+};
 
 // Initialize App
 document.addEventListener('DOMContentLoaded', () => {
@@ -77,6 +85,75 @@ function showPage(pageId) {
     });
     document.getElementById(pageId).classList.add('active');
     window.scrollTo(0, 0);
+    if (pageId === 'registrationPage') {
+        loadRecentRegistrations(true);
+    }
+    if (pageId === 'helpPage') {
+        showHelpTab('registration');
+    }
+}
+
+function showHelpTab(tab) {
+    document.querySelectorAll('.help-panel').forEach(panel => panel.classList.add('hidden'));
+    document.querySelectorAll('.help-tab').forEach(button => button.classList.remove('active'));
+    const panel = document.getElementById('help-' + tab);
+    if (panel) panel.classList.remove('hidden');
+    const button = document.querySelector(`.help-tab[data-tab="${tab}"]`);
+    if (button) button.classList.add('active');
+}
+
+function renderList(key, tableId, pagerId, rows, colSpan) {
+    const state = listState[key];
+    const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+    if (state.page > pages) state.page = pages;
+    if (state.page < 1) state.page = 1;
+    const start = (state.page - 1) * PAGE_SIZE;
+    const slice = rows.slice(start, start + PAGE_SIZE);
+    const table = document.getElementById(tableId);
+    table.innerHTML = slice.length
+        ? slice.join('')
+        : `<tr><td colspan="${colSpan}">No records found.</td></tr>`;
+    const end = Math.min(start + PAGE_SIZE, rows.length);
+    document.getElementById(pagerId).innerHTML = `
+        <span>Showing ${rows.length ? start + 1 : 0}-${end} of ${rows.length}</span>
+        <button type="button" class="btn btn-secondary" onclick="changeListPage('${key}', -1)" ${state.page <= 1 ? 'disabled' : ''}>Previous</button>
+        <span>Page ${state.page} of ${pages}</span>
+        <button type="button" class="btn btn-secondary" onclick="changeListPage('${key}', 1)" ${state.page >= pages ? 'disabled' : ''}>Next</button>
+    `;
+}
+
+function changeListPage(key, delta) {
+    listState[key].page += delta;
+    const reload = {
+        search: () => performSearch(false),
+        manage: () => loadManageRegistrations(false),
+        audit: () => loadAuditLog(false),
+        users: () => loadExistingUsers(false),
+        recent: () => loadRecentRegistrations(false)
+    };
+    reload[key]();
+}
+
+function downloadCsv(filename, headers, rows) {
+    const escape = value => `"${String(value ?? '').replace(/"/g, '""')}"`;
+    const csv = [
+        headers.map(escape).join(','),
+        ...rows.map(row => headers.map(header => escape(row[header])).join(','))
+    ].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+}
+
+function registrationStatus(reg) {
+    if (reg.cancelled) return 'Cancelled';
+    return reg.checkedIn ? 'Checked In' : 'Not Checked In';
 }
 
 // ===== DASHBOARD =====
@@ -93,6 +170,7 @@ async function loadDashboard() {
         regsSnapshot.forEach(doc => {
             const reg = { id: doc.id, ...doc.data() };
             registrationsList.push(reg);
+            if (reg.cancelled) return;
             
             if (!slotSummary[reg.timeSlot]) {
                 slotSummary[reg.timeSlot] = {
@@ -121,11 +199,12 @@ async function loadDashboard() {
         });
         
         registrations = registrationsList;
+        const activeCount = registrationsList.filter(reg => !reg.cancelled).length;
         
         // Update stats
-        document.getElementById('totalReg').textContent = registrationsList.length;
+        document.getElementById('totalReg').textContent = activeCount;
         document.getElementById('totalCheckin').textContent = totalCheckin;
-        document.getElementById('yetToCheckin').textContent = registrationsList.length - totalCheckin;
+        document.getElementById('yetToCheckin').textContent = activeCount - totalCheckin;
         
         // Update slot summary
         const slotSummaryTable = document.getElementById('slotSummary');
@@ -208,15 +287,15 @@ async function handleAddUser(event) {
     }
 }
 
-async function loadExistingUsers() {
+async function loadExistingUsers(resetPage = true) {
+    if (resetPage) listState.users.page = 1;
     try {
         const usersSnapshot = await db.collection('users').get();
-        const usersTable = document.getElementById('usersTable');
-        usersTable.innerHTML = '';
+        const rows = [];
         
         usersSnapshot.forEach(doc => {
             const user = doc.data();
-            const row = `
+            rows.push(`
                 <tr>
                     <td>${user.email}</td>
                     <td>${user.role}</td>
@@ -224,9 +303,9 @@ async function loadExistingUsers() {
                         <button class="btn btn-secondary" onclick="showChangePasswordForm('${doc.id}', '${user.email}')">Change Password</button>
                     </td>
                 </tr>
-            `;
-            usersTable.innerHTML += row;
+            `);
         });
+        renderList('users', 'usersTable', 'usersPager', rows, 3);
     } catch (error) {
         console.error('Error loading users:', error);
     }
@@ -304,31 +383,26 @@ async function handleManualRegistration(event) {
     }
 }
 
-async function loadManageRegistrations() {
+async function loadManageRegistrations(resetPage = false) {
+    if (resetPage) listState.manage.page = 1;
     try {
         const query = document.getElementById('manageSearchQuery').value.toLowerCase();
-        let regsSnapshot;
-        
-        if (query) {
-            regsSnapshot = await db.collection('registrations').get();
-        } else {
-            regsSnapshot = await db.collection('registrations').get();
-        }
-        
-        const manageTable = document.getElementById('manageTable');
-        manageTable.innerHTML = '';
+        const regsSnapshot = await db.collection('registrations').get();
+        const rows = [];
         
         regsSnapshot.forEach(doc => {
             const reg = { id: doc.id, ...doc.data() };
             
-            // Filter by search query
             if (query && !reg.name.toLowerCase().includes(query) && 
-                !reg.phone.includes(query) && doc.id !== query) {
+                !(reg.phone || '').includes(query) && doc.id !== query) {
                 return;
             }
             
-            const statusBadge = reg.checkedIn ? '✅ Checked In' : '⏳ Pending';
-            const row = `
+            const statusBadge = reg.cancelled ? '🚫 Cancelled' : (reg.checkedIn ? '✅ Checked In' : '⏳ Pending');
+            const lifecycleButton = reg.cancelled
+                ? `<button class="btn btn-secondary" onclick="reinstateRegistration('${doc.id}')">Reinstate</button>`
+                : `<button class="btn btn-secondary" onclick="cancelRegistration('${doc.id}')">Cancel</button>`;
+            rows.push(`
                 <tr>
                     <td>${doc.id}</td>
                     <td>${reg.name}</td>
@@ -336,15 +410,15 @@ async function loadManageRegistrations() {
                     <td>${statusBadge}</td>
                     <td>
                         <button class="btn btn-secondary" onclick="showEditRegistration('${doc.id}')">Edit</button>
-                        <button class="btn btn-secondary" onclick="toggleRegistrationStatus('${doc.id}', ${reg.checkedIn})">
+                        <button class="btn btn-secondary" onclick="toggleRegistrationStatus('${doc.id}', ${!!reg.checkedIn}, ${!!reg.cancelled})">
                             ${reg.checkedIn ? 'Reverse Check-in' : 'Check In'}
                         </button>
-                        <button class="btn btn-secondary" onclick="cancelRegistration('${doc.id}')">Cancel</button>
+                        ${lifecycleButton}
                     </td>
                 </tr>
-            `;
-            manageTable.innerHTML += row;
+            `);
         });
+        renderList('manage', 'manageTable', 'managePager', rows, 5);
     } catch (error) {
         console.error('Error loading registrations:', error);
     }
@@ -381,7 +455,11 @@ async function updateRegistrationTimeSlot(regId, oldSlot, newSlot) {
     }
 }
 
-async function toggleRegistrationStatus(regId, isCheckedIn) {
+async function toggleRegistrationStatus(regId, isCheckedIn, isCancelled) {
+    if (isCancelled && !isCheckedIn) {
+        alert('This registration is cancelled. Reinstate it before check-in.');
+        return;
+    }
     try {
         const updateData = {
             checkedIn: !isCheckedIn
@@ -421,8 +499,56 @@ async function cancelRegistration(regId) {
         logAudit('CANCEL_REGISTRATION', { registrationId: regId });
         alert('Registration cancelled!');
         loadManageRegistrations();
+        loadDashboard();
     } catch (error) {
         alert('Error cancelling registration: ' + error.message);
+    }
+}
+
+async function reinstateRegistration(regId) {
+    if (!confirm('Reinstate this registration?')) return;
+    
+    try {
+        await db.collection('registrations').doc(regId).update({
+            cancelled: false,
+            reinstatedTime: new Date()
+        });
+        
+        logAudit('REINSTATE_REGISTRATION', { registrationId: regId });
+        alert('Registration reinstated!');
+        loadManageRegistrations();
+        loadDashboard();
+    } catch (error) {
+        alert('Error reinstating registration: ' + error.message);
+    }
+}
+
+async function loadRecentRegistrations(resetPage = true) {
+    if (resetPage) listState.recent.page = 1;
+    try {
+        const regsSnapshot = await db.collection('registrations').get();
+        const regs = [];
+        regsSnapshot.forEach(doc => regs.push({ id: doc.id, ...doc.data() }));
+        regs.sort((a, b) => {
+            const aTime = a.registrationTime && a.registrationTime.toDate ? a.registrationTime.toDate() : 0;
+            const bTime = b.registrationTime && b.registrationTime.toDate ? b.registrationTime.toDate() : 0;
+            return bTime - aTime;
+        });
+        const rows = regs.map(reg => `
+            <tr>
+                <td>${reg.id}</td>
+                <td>${reg.name || ''}</td>
+                <td>${reg.gender || ''}</td>
+                <td>${reg.phone || ''}</td>
+                <td>${reg.email || ''}</td>
+                <td>${reg.referredBy || ''}</td>
+                <td>${reg.timeSlot || ''}</td>
+                <td>${registrationStatus(reg)}</td>
+            </tr>
+        `);
+        renderList('recent', 'registrationTable', 'recentPager', rows, 8);
+    } catch (error) {
+        console.error('Error loading recent registrations:', error);
     }
 }
 
@@ -548,7 +674,9 @@ async function searchAttendee() {
             document.getElementById('attendeeRegId').textContent = currentAttendee.id;
             document.getElementById('attendeePhone').textContent = foundReg.phone;
             document.getElementById('attendeeSlot').textContent = foundReg.timeSlot;
-            document.getElementById('attendeeStatus').textContent = foundReg.checkedIn ? '✅ Checked In' : '⏳ Not Checked In';
+            document.getElementById('attendeeStatus').textContent = foundReg.cancelled
+                ? '🚫 Cancelled'
+                : (foundReg.checkedIn ? '✅ Checked In' : '⏳ Not Checked In');
             document.getElementById('checkinResult').classList.remove('hidden');
         } else {
             alert('Attendee not found!');
@@ -560,6 +688,10 @@ async function searchAttendee() {
 
 async function performCheckin() {
     if (!currentAttendee) return;
+    if (currentAttendee.cancelled) {
+        alert('This registration is cancelled. Reinstate it before check-in.');
+        return;
+    }
     
     try {
         const checkInId = await generateCheckInId();
@@ -622,7 +754,8 @@ async function generateCheckInId() {
 
 // ===== SEARCH PAGE =====
 
-async function performSearch() {
+async function performSearch(resetPage = true) {
+    if (resetPage) listState.search.page = 1;
     const query = document.getElementById('searchQuery').value.toLowerCase();
     if (!query) return;
     
@@ -633,23 +766,22 @@ async function performSearch() {
         regsSnapshot.forEach(doc => {
             const reg = { id: doc.id, ...doc.data() };
             
-            if (reg.name.toLowerCase().includes(query) ||
-                reg.phone.includes(query) ||
-                reg.email.toLowerCase().includes(query) ||
-                reg.referredBy.toLowerCase().includes(query) ||
+            const name = (reg.name || '').toLowerCase();
+            const phone = reg.phone || '';
+            const email = (reg.email || '').toLowerCase();
+            const referredBy = (reg.referredBy || '').toLowerCase();
+            if (name.includes(query) ||
+                phone.includes(query) ||
+                email.includes(query) ||
+                referredBy.includes(query) ||
                 doc.id === query) {
                 results.push(reg);
             }
         });
         
-        const searchTable = document.getElementById('searchTable');
-        searchTable.innerHTML = '';
-        
-        results.forEach(reg => {
-            const statusBadge = reg.checkedIn ? '✅ Checked In' : '⏳ Not Checked In';
+        const rows = results.map(reg => {
             const editBtn = isAdmin ? `<button class="btn btn-secondary" onclick="showEditRegistration('${reg.id}')">Edit</button>` : '';
-            
-            const row = `
+            return `
                 <tr>
                     <td>${reg.id}</td>
                     <td>${reg.name}</td>
@@ -658,12 +790,12 @@ async function performSearch() {
                     <td>${reg.email}</td>
                     <td>${reg.referredBy}</td>
                     <td>${reg.timeSlot}</td>
-                    <td>${statusBadge}</td>
+                    <td>${registrationStatus(reg)}</td>
                     <td>${editBtn}</td>
                 </tr>
             `;
-            searchTable.innerHTML += row;
         });
+        renderList('search', 'searchTable', 'searchPager', rows, 9);
         
         document.getElementById('searchResults').classList.remove('hidden');
     } catch (error) {
@@ -685,33 +817,33 @@ function showAdminSection(section) {
         loadManageRegistrations();
     } else if (section === 'auditLog') {
         loadAuditLog();
+    } else if (section === 'database') {
+        refreshDatabaseStats();
     }
 }
 
-async function loadAuditLog() {
+async function loadAuditLog(resetPage = true) {
+    if (resetPage) listState.audit.page = 1;
     try {
         const auditSnapshot = await db.collection('auditLog')
             .orderBy('timestamp', 'desc')
-            .limit(100)
             .get();
-        
-        const auditTable = document.getElementById('auditTable');
-        auditTable.innerHTML = '';
+        const rows = [];
         
         auditSnapshot.forEach(doc => {
             const log = doc.data();
             const timestamp = log.timestamp ? log.timestamp.toDate().toLocaleString('en-IN') : 'N/A';
-            
-            const row = `
+            const details = JSON.stringify(log.details || {});
+            rows.push(`
                 <tr>
                     <td>${timestamp}</td>
-                    <td>${log.user}</td>
-                    <td>${log.action}</td>
-                    <td>${JSON.stringify(log.details).substring(0, 100)}...</td>
+                    <td>${log.user || ''}</td>
+                    <td>${log.action || ''}</td>
+                    <td>${details.substring(0, 100)}${details.length > 100 ? '...' : ''}</td>
                 </tr>
-            `;
-            auditTable.innerHTML += row;
+            `);
         });
+        renderList('audit', 'auditTable', 'auditPager', rows, 4);
     } catch (error) {
         console.error('Error loading audit log:', error);
     }
@@ -732,28 +864,7 @@ async function downloadAuditLog() {
             });
         });
         
-        // Convert to CSV format
-        const headers = ['Timestamp', 'User', 'Action', 'Details'];
-        const csvContent = [
-            headers.map(h => `"${h}"`).join(','),
-            ...auditData.map(row => [
-                `"${row['Timestamp']}"`,
-                `"${row['User']}"`,
-                `"${row['Action']}"`,
-                `"${row['Details'].replace(/"/g, '""')}"` // Escape quotes in Details
-            ].join(','))
-        ].join('\n');
-        
-        // Download CSV
-        const blob = new Blob([csvContent], { type: 'text/csv' });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = `AuditLog_${new Date().toISOString().split('T')[0]}.csv`;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(url);
+        downloadCsv(`AuditLog_${new Date().toISOString().split('T')[0]}.csv`, ['Timestamp', 'User', 'Action', 'Details'], auditData);
     } catch (error) {
         alert('Error downloading audit log: ' + error.message);
     }
@@ -779,10 +890,10 @@ async function downloadAllRegistrations() {
             });
         });
         
-        const ws = XLSX.utils.json_to_sheet(regsData);
-        const wb = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(wb, ws, 'Registrations');
-        XLSX.writeFile(wb, 'Registrations.xlsx');
+        downloadCsv('Registrations.csv', [
+            'Registration ID', 'Name', 'Gender', 'Phone', 'Email', 'Referred By',
+            'Time Slot', 'Registration Status', 'Registration Time'
+        ], regsData);
     } catch (error) {
         alert('Error downloading registrations: ' + error.message);
     }
@@ -807,42 +918,179 @@ async function downloadCheckinData() {
             });
         });
         
-        const ws = XLSX.utils.json_to_sheet(checkinData);
-        const wb = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(wb, ws, 'Check-in Data');
-        XLSX.writeFile(wb, 'CheckinData.xlsx');
+        downloadCsv('CheckinData.csv', [
+            'Registration ID', 'Name', 'Phone', 'Time Slot', 'Check-in Status',
+            'Check-in ID', 'Check-in Time', 'Registration Time'
+        ], checkinData);
     } catch (error) {
         alert('Error downloading check-in data: ' + error.message);
     }
 }
 
-async function deleteAllData() {
-    if (!confirm('⚠️ WARNING: This will DELETE ALL DATA including users and registrations. This action CANNOT be undone.\n\nPlease download your data first!\n\nAre you absolutely sure?')) {
-        return;
-    }
+async function deleteRegistrationsOnly() {
+    const confirmed = confirm('⚠️ Delete all registrations?\n\nThis will remove all event registrations but keep user accounts and audit logs.\n\nThis action CANNOT be undone. Click OK to confirm.');
+    if (!confirmed) return;
     
-    if (!confirm('Type "DELETE" to confirm...')) {
-        return;
+    try {
+        const regsSnapshot = await db.collection('registrations').get();
+        let count = 0;
+        for (const doc of regsSnapshot.docs) {
+            await db.collection('registrations').doc(doc.id).delete();
+            count++;
+        }
+        
+        logAudit('DELETE_REGISTRATIONS', { count });
+        alert(`✅ Deleted ${count} registrations successfully!`);
+        location.reload();
+    } catch (error) {
+        alert('❌ Error deleting registrations: ' + error.message);
     }
+}
+
+async function deleteAuditLogsOnly() {
+    const confirmed = confirm('⚠️ Delete all audit logs?\n\nThis will remove all audit trail records but keep user accounts and registrations.\n\nThis action CANNOT be undone. Click OK to confirm.');
+    if (!confirmed) return;
+    
+    try {
+        const auditSnapshot = await db.collection('auditLog').get();
+        let count = 0;
+        for (const doc of auditSnapshot.docs) {
+            await db.collection('auditLog').doc(doc.id).delete();
+            count++;
+        }
+        
+        // Log to console since we're deleting the audit log
+        console.log(`Deleted ${count} audit log entries`);
+        alert(`✅ Deleted ${count} audit log entries successfully!`);
+        location.reload();
+    } catch (error) {
+        alert('❌ Error deleting audit logs: ' + error.message);
+    }
+}
+
+async function deleteEventData() {
+    const confirmed = confirm('⚠️ Delete all event data?\n\nThis will remove all registrations and audit logs but keep user accounts.\n\nThis action CANNOT be undone. Click OK to confirm.');
+    if (!confirmed) return;
     
     try {
         // Delete all registrations
         const regsSnapshot = await db.collection('registrations').get();
+        let regCount = 0;
         for (const doc of regsSnapshot.docs) {
             await db.collection('registrations').doc(doc.id).delete();
+            regCount++;
         }
         
         // Delete all audit logs
         const auditSnapshot = await db.collection('auditLog').get();
+        let auditCount = 0;
         for (const doc of auditSnapshot.docs) {
             await db.collection('auditLog').doc(doc.id).delete();
+            auditCount++;
         }
         
-        alert('All data has been deleted!');
+        console.log(`Deleted ${regCount} registrations and ${auditCount} audit logs`);
+        alert(`✅ Deleted ${regCount} registrations and ${auditCount} audit logs!`);
         location.reload();
     } catch (error) {
-        alert('Error deleting data: ' + error.message);
+        alert('❌ Error deleting event data: ' + error.message);
     }
+}
+
+async function deleteCompleteDatabase() {
+    const confirmed = confirm('⚠️⚠️⚠️ COMPLETE DATABASE RESET ⚠️⚠️⚠️\n\nThis will DELETE EVERYTHING:\n• All user accounts\n• All registrations\n• All audit logs\n\nThis action CANNOT be undone!\n\nPlease save your data first. Click OK only if you are absolutely certain.');
+    if (!confirmed) return;
+    
+    // Double confirmation
+    const userInput = prompt('⚠️ Type "DELETE ALL" to confirm complete database reset:');
+    if (userInput !== 'DELETE ALL') {
+        alert('❌ Confirmation failed. Database reset cancelled.');
+        return;
+    }
+    
+    try {
+        // Delete all users (from users collection)
+        const usersSnapshot = await db.collection('users').get();
+        let userCount = 0;
+        for (const doc of usersSnapshot.docs) {
+            await db.collection('users').doc(doc.id).delete();
+            userCount++;
+        }
+        
+        // Delete all registrations
+        const regsSnapshot = await db.collection('registrations').get();
+        let regCount = 0;
+        for (const doc of regsSnapshot.docs) {
+            await db.collection('registrations').doc(doc.id).delete();
+            regCount++;
+        }
+        
+        // Delete all audit logs
+        const auditSnapshot = await db.collection('auditLog').get();
+        let auditCount = 0;
+        for (const doc of auditSnapshot.docs) {
+            await db.collection('auditLog').doc(doc.id).delete();
+            auditCount++;
+        }
+        
+        console.log(`COMPLETE RESET: Deleted ${userCount} users, ${regCount} registrations, ${auditCount} audit logs`);
+        alert(`✅ Complete database reset successful!\n\nDeleted:\n• ${userCount} users\n• ${regCount} registrations\n• ${auditCount} audit logs\n\nPlease create new users to continue.`);
+        
+        // Logout user
+        await auth.signOut();
+        location.reload();
+    } catch (error) {
+        alert('❌ Error during database reset: ' + error.message);
+    }
+}
+
+async function refreshDatabaseStats() {
+    try {
+        const dbStats = document.getElementById('dbStats');
+        dbStats.textContent = 'Loading statistics...';
+        
+        // Count registrations
+        const regsSnapshot = await db.collection('registrations').get();
+        const regCount = regsSnapshot.size;
+        
+        // Count audit logs
+        const auditSnapshot = await db.collection('auditLog').get();
+        const auditCount = auditSnapshot.size;
+        
+        // Count users
+        const usersSnapshot = await db.collection('users').get();
+        const userCount = usersSnapshot.size;
+        
+        // Calculate storage estimate
+        let totalSize = 0;
+        regsSnapshot.forEach(doc => {
+            totalSize += JSON.stringify(doc.data()).length;
+        });
+        auditSnapshot.forEach(doc => {
+            totalSize += JSON.stringify(doc.data()).length;
+        });
+        usersSnapshot.forEach(doc => {
+            totalSize += JSON.stringify(doc.data()).length;
+        });
+        
+        const sizeInKB = (totalSize / 1024).toFixed(2);
+        
+        dbStats.textContent = `Database Statistics
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Users:        ${userCount}
+Registrations: ${regCount}
+Audit Logs:   ${auditCount}
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Estimated Size: ${sizeInKB} KB
+Updated: ${new Date().toLocaleString('en-IN')}`;
+    } catch (error) {
+        document.getElementById('dbStats').textContent = '❌ Error loading statistics:\n' + error.message;
+    }
+}
+
+// Keep old function for backward compatibility
+async function deleteAllData() {
+    return deleteCompleteDatabase();
 }
 
 // ===== AUDIT LOGGING =====
