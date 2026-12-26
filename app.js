@@ -885,7 +885,7 @@ async function searchAttendee() {
         }
 
         document.getElementById('checkinMatchCount').textContent =
-            `Showing all ${checkinMatches.length} matching name${checkinMatches.length === 1 ? '' : 's'}`;
+            `Showing all ${checkinMatches.length} matching names for "${document.getElementById('searchName').value.trim()}"`;
         document.getElementById('checkinMatchTable').innerHTML = checkinMatches.map((reg, index) => `
             <tr>
                 <td>${displayRegistrationId(reg)}</td>

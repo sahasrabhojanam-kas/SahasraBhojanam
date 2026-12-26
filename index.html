@@ -131,8 +131,25 @@
             <h2>Event Check-in</h2>
             
             <div class="checkin-form">
-                <input type="text" id="searchName" placeholder="Enter Name or Check-in ID" class="input-large">
+                <input type="text" id="searchName" placeholder="Type a name to see every match" class="input-large" oninput="searchAttendee()" onkeydown="if(event.key==='Enter'){event.preventDefault(); searchAttendee();}">
                 <button class="btn btn-primary" onclick="searchAttendee()">🔍 Search</button>
+            </div>
+
+            <div id="checkinMatches" class="hidden">
+                <p id="checkinMatchCount"></p>
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Name</th>
+                            <th>Phone</th>
+                            <th>Time Slot</th>
+                            <th>Status</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody id="checkinMatchTable"></tbody>
+                </table>
             </div>
 
             <div id="checkinResult" class="hidden">
@@ -164,7 +181,7 @@
             <h2>Search Attendees</h2>
             
             <div class="search-form">
-                <input type="text" id="searchQuery" placeholder="Search by Name, Phone, Email, or Referrer">
+                <input type="text" id="searchQuery" placeholder="Search by Name, Phone, Email, or Referrer" onkeydown="if(event.key==='Enter') performSearch()">
                 <button class="btn btn-primary" onclick="performSearch()">🔍 Search</button>
             </div>
 
@@ -386,6 +403,7 @@
                     <li>Required columns: Name, Gender, Phone Number, Email Id, Referred By, Event Time Slot.</li>
                     <li>Gender values Male and Female are counted separately. Any other value is kept and counted as Legacy on the dashboard.</li>
                     <li>A single registration can also be added from Admin → Add Registration.</li>
+                    <li>Registration IDs follow the time slot: A1, A2 for 9 AM, B1, B2 for 10 AM, C1, C2 for 11 AM, D1, D2 for 12 Noon, and E1, E2 for 1 PM.</li>
                     <li>Lists show 20 rows at a time. Use Previous and Next to move through pages.</li>
                 </ol>
             </div>
@@ -492,6 +510,6 @@
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
     
     <script src="firebase-config.js"></script>
-    <script src="app.js?v=20261227"></script>
+    <script src="app.js?v=20261227b"></script>
 </body>
 </html>

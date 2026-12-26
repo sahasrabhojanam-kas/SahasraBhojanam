@@ -278,6 +278,22 @@ form select:focus {
     border-bottom: none;
 }
 
+#checkinMatches {
+    margin-top: 16px;
+    max-height: 65vh;
+    overflow: auto;
+    background: #fff;
+    border-radius: 10px;
+    padding: 12px;
+}
+
+#checkinMatchCount {
+    margin: 0 0 10px;
+    font-size: 20px;
+    font-weight: 700;
+    color: #24315e;
+}
+
 /* Search & Forms */
 .search-form,
 .checkin-form {
