@@ -96,7 +96,6 @@
             
             <div class="form-section">
                 <h3>Download & Upload CSV Template</h3>
-                <p>A CSV can contain 1,500 registrations. Every valid row is saved. The table below shows 20 at a time.</p>
                 <button class="btn btn-secondary" onclick="downloadTemplate()">📥 Download Template</button>
                 <input type="file" id="excelFile" accept=".csv,text/csv">
                 <button id="uploadBtn" class="btn btn-primary" onclick="document.getElementById('excelFile').click()">📤 Upload CSV</button>
@@ -108,7 +107,7 @@
             <table class="data-table">
                 <thead>
                     <tr>
-                        <th>ID</th>
+                        <th>Registration Number</th>
                         <th>Name</th>
                         <th>Gender</th>
                         <th>Phone</th>
@@ -131,35 +130,35 @@
             <h2>Event Check-in</h2>
             
             <div class="checkin-form">
-                <input type="text" id="searchName" placeholder="Type a name to see every match" class="input-large" oninput="searchAttendee()" onkeydown="if(event.key==='Enter'){event.preventDefault(); searchAttendee();}">
+                <input type="text" id="searchName" placeholder="Enter Name, Registration Number or Check-in ID" class="input-large">
                 <button class="btn btn-primary" onclick="searchAttendee()">🔍 Search</button>
             </div>
 
-            <div id="checkinMatches" class="hidden">
-                <p id="checkinMatchCount"></p>
+            <div id="checkinSearchResults" class="hidden">
+                <p id="checkinMatchCount" class="message-box" aria-live="polite"></p>
                 <table class="data-table">
                     <thead>
                         <tr>
-                            <th>ID</th>
+                            <th>Registration Number</th>
                             <th>Name</th>
                             <th>Phone</th>
                             <th>Time Slot</th>
                             <th>Status</th>
-                            <th></th>
+                            <th>Action</th>
                         </tr>
                     </thead>
-                    <tbody id="checkinMatchTable"></tbody>
+                    <tbody id="checkinSearchTable"></tbody>
                 </table>
             </div>
 
             <div id="checkinResult" class="hidden">
                 <div class="attendee-card">
                     <h3 id="attendeeName"></h3>
-                    <p><strong>Registration ID:</strong> <span id="attendeeRegId"></span></p>
+                    <p><strong>Registration Number:</strong> <span id="attendeeRegId"></span></p>
                     <p><strong>Phone:</strong> <span id="attendeePhone"></span></p>
                     <p><strong>Time Slot:</strong> <span id="attendeeSlot"></span></p>
                     <p><strong>Status:</strong> <span id="attendeeStatus"></span></p>
-                    <button class="btn btn-primary" onclick="performCheckin()">✅ Check-in</button>
+                    <button id="checkinSubmit" class="btn btn-primary" onclick="performCheckin()">✅ Check-in</button>
                     <button class="btn btn-secondary" onclick="clearCheckinResult()">Cancel</button>
                 </div>
             </div>
@@ -181,7 +180,7 @@
             <h2>Search Attendees</h2>
             
             <div class="search-form">
-                <input type="text" id="searchQuery" placeholder="Search by Name, Phone, Email, or Referrer" onkeydown="if(event.key==='Enter') performSearch()">
+                <input type="text" id="searchQuery" placeholder="Search by Name, Registration Number, Phone, Email, or Referrer">
                 <button class="btn btn-primary" onclick="performSearch()">🔍 Search</button>
             </div>
 
@@ -189,7 +188,7 @@
                 <table class="data-table">
                     <thead>
                         <tr>
-                            <th>ID</th>
+                            <th>Registration Number</th>
                             <th>Name</th>
                             <th>Gender</th>
                             <th>Phone</th>
@@ -283,12 +282,14 @@
             <!-- Manage Registrations Section -->
             <div id="manageRegistrationsSection" class="admin-section hidden">
                 <h3>Manage Registrations</h3>
-                <input type="text" id="manageSearchQuery" placeholder="Search by name, phone, or ID">
+                <button type="button" class="btn btn-secondary" onclick="assignExistingRegistrationNumbers(this)">Assign Slot-based Numbers to Existing Registrations</button>
+                <p id="registrationNumberStatus" class="message-box" aria-live="polite"></p>
+                <input type="text" id="manageSearchQuery" placeholder="Search by name, phone, registration number or ID">
                 <button class="btn btn-primary" onclick="loadManageRegistrations(true)">Search</button>
                 <table class="data-table">
                     <thead>
                         <tr>
-                            <th>ID</th>
+                            <th>Registration Number</th>
                             <th>Name</th>
                             <th>Time Slot</th>
                             <th>Status</th>
@@ -403,7 +404,6 @@
                     <li>Required columns: Name, Gender, Phone Number, Email Id, Referred By, Event Time Slot.</li>
                     <li>Gender values Male and Female are counted separately. Any other value is kept and counted as Legacy on the dashboard.</li>
                     <li>A single registration can also be added from Admin → Add Registration.</li>
-                    <li>Registration IDs follow the time slot: A1, A2 for 9 AM, B1, B2 for 10 AM, C1, C2 for 11 AM, D1, D2 for 12 Noon, and E1, E2 for 1 PM.</li>
                     <li>Lists show 20 rows at a time. Use Previous and Next to move through pages.</li>
                 </ol>
             </div>
@@ -504,12 +504,33 @@
         </div>
     </div>
 
+    <div id="editTimeSlotModal" class="modal hidden">
+        <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="editTimeSlotTitle">
+            <h3 id="editTimeSlotTitle">Change Time Slot</h3>
+            <form class="modal-form" onsubmit="saveRegistrationTimeSlot(event)">
+                <label for="editTimeSlot">Select a time slot</label>
+                <select id="editTimeSlot" required>
+                    <option value="" disabled>Select a time slot</option>
+                    <option value="9 AM">9 AM</option>
+                    <option value="10 AM">10 AM</option>
+                    <option value="11 AM">11 AM</option>
+                    <option value="12 Noon">12 Noon</option>
+                    <option value="1 PM">1 PM</option>
+                </select>
+                <div class="modal-actions">
+                    <button type="button" class="btn btn-secondary" onclick="closeEditTimeSlotModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Save</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- Firebase Scripts (Compat Version for Script Tags) -->
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
     
     <script src="firebase-config.js"></script>
-    <script src="app.js?v=20261227b"></script>
+    <script src="app.js?v=20261227-3"></script>
 </body>
 </html>
